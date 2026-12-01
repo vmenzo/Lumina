@@ -1,0 +1,252 @@
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: lumina-postgres
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lumina}
+      POSTGRES_USER: ${POSTGRES_USER:-lumina}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run make init to generate POSTGRES_PASSWORD}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      # Migrations are not mounted into initdb.d: the API/worker apply the
+      # embedded migrations on startup and record them (with checksums) in
+      # schema_migrations, which initdb would bypass.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lumina} -d ${POSTGRES_DB:-lumina}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lumina-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: lumina-redis
+    logging: *default-logging
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Run make init to generate REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?Run make init to generate REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - lumina-net
+
+  imgproxy:
+    image: darthsim/imgproxy:latest
+    container_name: lumina-imgproxy
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      IMGPROXY_KEY: ${IMGPROXY_KEY}
+      IMGPROXY_SALT: ${IMGPROXY_SALT}
+      IMGPROXY_LOCAL_FILESYSTEM_ROOT: /data/uploads
+      IMGPROXY_USE_S3: ${R2_ENABLED:-false}
+      IMGPROXY_S3_ENDPOINT: ${R2_ENDPOINT:-}
+      AWS_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      AWS_REGION: auto
+      IMGPROXY_ENABLE_WEBP_DETECTION: "true"
+      IMGPROXY_ENABLE_AVIF_DETECTION: "true"
+      IMGPROXY_STRIP_METADATA: "true"
+      IMGPROXY_MAX_SRC_RESOLUTION: 64
+      IMGPROXY_TTL: 31536000
+    volumes:
+      - ../data/uploads:/data/uploads:ro
+    networks:
+      - lumina-net
+
+  api:
+    image: lumina-api:local
+    build:
+      context: ../apps/api
+      dockerfile: Dockerfile
+    container_name: lumina-api
+    # start_period 120s 容忍 2GB 冷启动；真正故障的 api 约 170 秒判
+    # unhealthy，install.sh 的等待上限 300 秒与之同步。
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    logging: *default-logging
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER_ENCODED:-${POSTGRES_USER:-lumina}}:${POSTGRES_PASSWORD_ENCODED:-${POSTGRES_PASSWORD:?Run make init to generate POSTGRES_PASSWORD}}@postgres:5432/${POSTGRES_DB_ENCODED:-${POSTGRES_DB:-lumina}}?sslmode=disable
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Run make init to generate REDIS_PASSWORD}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost}
+      CDN_PUBLIC_URL: ${CDN_PUBLIC_URL:-http://localhost}
+      JWT_SECRET: ${JWT_SECRET:?Run make init to generate JWT_SECRET}
+      LOCAL_SIGN_SECRET: ${LOCAL_SIGN_SECRET:?Run make init to generate LOCAL_SIGN_SECRET}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Run make init to generate DATA_ENCRYPTION_KEY (losing it makes stored third-party credentials unrecoverable)}
+      DATA_ENCRYPTION_KEYS_OLD: ${DATA_ENCRYPTION_KEYS_OLD:-}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set in .env (run scripts/init-env.sh or bash install.sh to generate one)}
+      LOCAL_STORAGE_PATH: /data/uploads
+      LOCAL_ENABLED: ${LOCAL_ENABLED:-true}
+      R2_ENABLED: ${R2_ENABLED:-false}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      SMART_ROUTE_THRESHOLD_MB: ${SMART_ROUTE_THRESHOLD_MB:-5}
+      IMAGE_DECODE_MEMORY_MB: ${IMAGE_DECODE_MEMORY_MB:-512}
+      IMGPROXY_KEY: ${IMGPROXY_KEY}
+      IMGPROXY_SALT: ${IMGPROXY_SALT}
+      CF_ZONE_ID: ${CF_ZONE_ID:-}
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      MODERATION_WEBHOOK_URL: ${MODERATION_WEBHOOK_URL:-}
+      MODERATION_WEBHOOK_SECRET: ${MODERATION_WEBHOOK_SECRET:-}
+      UPLOAD_WEBHOOK_URL: ${UPLOAD_WEBHOOK_URL:-}
+      UPLOAD_WEBHOOK_SECRET: ${UPLOAD_WEBHOOK_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      AI_API_BASE: ${AI_API_BASE:-https://api.openai.com/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    volumes:
+      - ../data/uploads:/data/uploads
+    networks:
+      - lumina-net
+
+  worker:
+    image: lumina-api:local
+    build:
+      context: ../apps/api
+      dockerfile: Dockerfile
+    command: ["/app/lumina-worker"]
+    container_name: lumina-worker
+    logging: *default-logging
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER_ENCODED:-${POSTGRES_USER:-lumina}}:${POSTGRES_PASSWORD_ENCODED:-${POSTGRES_PASSWORD:?Run make init to generate POSTGRES_PASSWORD}}@postgres:5432/${POSTGRES_DB_ENCODED:-${POSTGRES_DB:-lumina}}?sslmode=disable
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Run make init to generate REDIS_PASSWORD}
+      LOCAL_STORAGE_PATH: /data/uploads
+      LOCAL_ENABLED: ${LOCAL_ENABLED:-true}
+      R2_ENABLED: ${R2_ENABLED:-false}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost}
+      CDN_PUBLIC_URL: ${CDN_PUBLIC_URL:-http://localhost}
+      # The worker validates the same signing secrets as the API and signs
+      # imgproxy URLs when purging revoked images from the CDN.
+      JWT_SECRET: ${JWT_SECRET:?Run make init to generate JWT_SECRET}
+      LOCAL_SIGN_SECRET: ${LOCAL_SIGN_SECRET:?Run make init to generate LOCAL_SIGN_SECRET}
+      IMGPROXY_KEY: ${IMGPROXY_KEY}
+      IMGPROXY_SALT: ${IMGPROXY_SALT}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Run make init to generate DATA_ENCRYPTION_KEY (losing it makes stored third-party credentials unrecoverable)}
+      DATA_ENCRYPTION_KEYS_OLD: ${DATA_ENCRYPTION_KEYS_OLD:-}
+      IMAGE_DECODE_MEMORY_MB: ${IMAGE_DECODE_MEMORY_MB:-512}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      CF_ZONE_ID: ${CF_ZONE_ID:-}
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      MODERATION_WEBHOOK_URL: ${MODERATION_WEBHOOK_URL:-}
+      MODERATION_WEBHOOK_SECRET: ${MODERATION_WEBHOOK_SECRET:-}
+      UPLOAD_WEBHOOK_URL: ${UPLOAD_WEBHOOK_URL:-}
+      UPLOAD_WEBHOOK_SECRET: ${UPLOAD_WEBHOOK_SECRET:-}
+    volumes:
+      - ../data/uploads:/data/uploads
+    networks:
+      - lumina-net
+
+  web:
+    build:
+      context: ../apps/web
+      dockerfile: Dockerfile
+    container_name: lumina-web
+    # 与 api 相同：start_period 120s 容忍冷启动，故障约 170 秒判 unhealthy。
+    healthcheck:
+      # 除 /login 外再探 /api/health：该请求走 middleware 反代到 API，
+      # INTERNAL_API_URL 未配/配错或 API 不可达时 web 即判 unhealthy，
+      # 避免容器报 healthy、API 面却全是 502。/api/health 是 API 的
+      # 轻量存活探针（不查库），只验证 web→API 的通路。
+      test: ["CMD", "node", "-e", "Promise.all([fetch('http://127.0.0.1:3000/login'),fetch('http://127.0.0.1:3000/api/health')]).then(([a,b])=>process.exit(a.ok&&b.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      INTERNAL_API_URL: http://api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - lumina-net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: lumina-caddy
+    logging: *default-logging
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      imgproxy:
+        condition: service_started
+    ports:
+      - "${HTTP_PORT:-8380}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-:80}
+      CDN_DOMAIN: ${CDN_DOMAIN:-:8088}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - lumina-net
+
+volumes:
+  pg_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  lumina-net:
+    driver: bridge

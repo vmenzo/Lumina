@@ -1,0 +1,466 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------
+ * Lumina design system
+ * Tokens live in tailwind.config.ts (brand / canvas / surface colours, radii,
+ * shadows). Layout variables and reusable component classes live here.
+ * ------------------------------------------------------------------------- */
+
+@layer base {
+  :root {
+    /* Fixed chrome heights, used to offset sticky / fixed elements. */
+    --topbar-h: 3.5rem;
+    --bottom-nav-h: calc(4rem + env(safe-area-inset-bottom));
+    --safe-top: env(safe-area-inset-top);
+    --safe-bottom: env(safe-area-inset-bottom);
+    --safe-left: env(safe-area-inset-left);
+    --safe-right: env(safe-area-inset-right);
+    color-scheme: light;
+  }
+  @media (min-width: 640px) {
+    :root {
+      --topbar-h: 4rem;
+    }
+  }
+  @media (min-width: 768px) {
+    :root {
+      --bottom-nav-h: 0px;
+    }
+  }
+  .dark {
+    /* Native form controls (select popups, date pickers, scrollbars) follow the theme. */
+    color-scheme: dark;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+  }
+  /* Keep text legible on very large, low-density monitors. */
+  @media (min-width: 2200px) {
+    html {
+      font-size: 17px;
+    }
+  }
+  @media (min-width: 3000px) {
+    html {
+      font-size: 18px;
+    }
+  }
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -12%, rgba(99, 102, 241, 0.10), transparent 60%),
+      radial-gradient(ellipse 45% 32% at 88% 4%, rgba(217, 70, 239, 0.05), transparent 55%);
+    background-attachment: fixed;
+    touch-action: manipulation;
+  }
+  .dark body {
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -12%, rgba(99, 102, 241, 0.13), transparent 60%),
+      radial-gradient(ellipse 45% 32% at 88% 4%, rgba(217, 70, 239, 0.06), transparent 55%);
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  *:focus-visible {
+    outline: 2px solid rgba(116, 102, 241, 0.7);
+    outline-offset: 2px;
+  }
+  /* Brand-tinted text selection (more specific than the body-level utility). */
+  :root body *::selection {
+    background-color: rgba(139, 92, 246, 0.28);
+    color: inherit;
+  }
+  :root.dark body *::selection {
+    background-color: rgba(139, 92, 246, 0.45);
+    color: #fff;
+  }
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"],
+  progress {
+    accent-color: #7466f1;
+  }
+}
+
+@layer components {
+  /* ---------- Surfaces ---------- */
+  .lumina-surface {
+    @apply bg-white/85 dark:bg-[#131318]/90 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_28px_-12px_rgba(0,0,0,0.08)] dark:shadow-[0_1px_0_rgba(255,255,255,0.04)_inset,0_12px_32px_-12px_rgba(0,0,0,0.55)];
+  }
+  .card {
+    @apply rounded-card bg-white dark:bg-surface-dark border border-black/[0.06] dark:border-white/[0.07] shadow-card dark:shadow-card-dark;
+  }
+  .card-pad {
+    @apply p-4 sm:p-5;
+  }
+  .card-hover {
+    @apply transition-[transform,box-shadow,border-color] duration-200 ease-out-soft hover:-translate-y-0.5 hover:shadow-float dark:hover:shadow-float-dark hover:border-black/[0.1] dark:hover:border-white/[0.12];
+  }
+  /* Recessed well inside a card (stat tiles, code blocks, nested groups). */
+  .well {
+    @apply rounded-xl bg-black/[0.025] dark:bg-white/[0.035] border border-black/[0.05] dark:border-white/[0.06];
+  }
+  .divider {
+    @apply border-t border-black/[0.06] dark:border-white/[0.07];
+  }
+
+  /* ---------- Page scaffolding ---------- */
+  .page {
+    @apply w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-8;
+  }
+  .page-wide {
+    @apply max-w-[1680px];
+  }
+  .page-narrow {
+    @apply max-w-3xl;
+  }
+  .page-header {
+    @apply flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4;
+  }
+  .page-title {
+    @apply text-xl sm:text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white;
+  }
+  .page-subtitle {
+    @apply mt-1 text-xs sm:text-[13px] leading-relaxed text-neutral-500 dark:text-neutral-400;
+  }
+  .eyebrow {
+    @apply text-3xs font-semibold uppercase tracking-[0.14em] text-neutral-400 dark:text-neutral-500;
+  }
+  .section-header {
+    @apply flex items-center justify-between gap-3;
+  }
+  .section-title {
+    @apply text-sm font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 flex items-center gap-2;
+  }
+  .section-desc {
+    @apply text-2xs leading-relaxed text-neutral-500 dark:text-neutral-400;
+  }
+  .text-gradient {
+    @apply bg-brand-gradient bg-clip-text text-transparent;
+  }
+  .icon-tile {
+    @apply inline-flex items-center justify-center w-9 h-9 rounded-xl bg-brand-500/10 text-brand-600 dark:bg-brand-400/10 dark:text-brand-300 shrink-0;
+  }
+
+  /* ---------- Form controls ---------- */
+  .label {
+    @apply block mb-1.5 text-2xs font-medium text-neutral-500 dark:text-neutral-400;
+  }
+  .hint {
+    @apply mt-1.5 text-2xs leading-relaxed text-neutral-400 dark:text-neutral-500;
+  }
+  .input {
+    @apply w-full min-h-[2.5rem] px-3.5 py-2 rounded-xl text-xs text-neutral-900 dark:text-neutral-100
+      bg-black/[0.035] dark:bg-white/[0.05] border border-black/[0.07] dark:border-white/[0.08]
+      placeholder:text-neutral-400 dark:placeholder:text-neutral-500 outline-none
+      transition-[border-color,box-shadow,background-color] duration-150
+      hover:border-black/[0.12] dark:hover:border-white/[0.14]
+      focus:border-brand-500/70 focus:bg-white dark:focus:bg-white/[0.07] focus:ring-4 focus:ring-brand-500/15
+      focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .input-sm {
+    @apply min-h-[2.25rem] px-3 py-1.5 rounded-lg;
+  }
+  textarea.input {
+    @apply py-2.5 leading-relaxed;
+  }
+  .select {
+    @apply input appearance-none pr-9 bg-no-repeat cursor-pointer truncate;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238B8B96' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-size: 0.875rem;
+  }
+  .select-sm {
+    @apply min-h-[2.25rem] pl-3 pr-8 py-1.5 rounded-lg;
+    background-position: right 0.6rem center;
+  }
+  /* Input with leading icon: wrap in .input-group, icon gets .input-icon. */
+  .input-group {
+    @apply relative flex items-center;
+  }
+  .input-group > .input-icon {
+    @apply pointer-events-none absolute left-3 w-3.5 h-3.5 text-neutral-400;
+  }
+  .input-group > .input {
+    @apply pl-9;
+  }
+
+  /* ---------- Buttons ---------- */
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 min-h-[2.5rem] px-4 rounded-xl text-xs font-medium whitespace-nowrap select-none
+      transition-[background-color,border-color,color,box-shadow,transform,filter] duration-150
+      active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none;
+  }
+  .btn-primary {
+    @apply btn bg-brand-gradient-soft text-white shadow-glow hover:brightness-110 dark:shadow-[0_8px_24px_-10px_rgba(124,92,246,0.7)];
+  }
+  .btn-secondary {
+    @apply btn bg-white dark:bg-white/[0.06] text-neutral-800 dark:text-neutral-100 border border-black/[0.08] dark:border-white/[0.09]
+      shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:bg-neutral-50 dark:hover:bg-white/[0.1] hover:border-black/[0.12] dark:hover:border-white/[0.14];
+  }
+  .btn-ghost {
+    @apply btn text-neutral-500 dark:text-neutral-400 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-neutral-900 dark:hover:text-white;
+  }
+  .btn-danger {
+    @apply btn bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/[0.16];
+  }
+  .btn-danger-solid {
+    @apply btn bg-rose-500 text-white hover:bg-rose-600 shadow-[0_8px_20px_-10px_rgba(244,63,94,0.7)];
+  }
+  /* Size modifiers come after the variants so they win. */
+  .btn-sm {
+    @apply min-h-[2.25rem] px-3 rounded-lg;
+  }
+  .btn-lg {
+    @apply min-h-[2.75rem] px-5 text-sm rounded-xl;
+  }
+  .btn-icon {
+    @apply inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-xl text-neutral-500 dark:text-neutral-400
+      transition-colors duration-150 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] hover:text-neutral-900 dark:hover:text-white
+      disabled:opacity-40 disabled:pointer-events-none;
+  }
+  @media (pointer: coarse) {
+    .btn-icon {
+      @apply w-10 h-10;
+    }
+    .btn-sm,
+    .input-sm,
+    .select-sm {
+      @apply min-h-[2.5rem];
+    }
+  }
+
+  /* ---------- Chips, segmented controls, badges ---------- */
+  .chip {
+    @apply inline-flex items-center gap-1.5 min-h-[2.25rem] px-3 rounded-full text-xs font-medium whitespace-nowrap
+      border border-black/[0.07] dark:border-white/[0.08] text-neutral-600 dark:text-neutral-300
+      hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors duration-150;
+  }
+  .chip-active {
+    @apply bg-brand-500/10 border-brand-500/35 text-brand-700 dark:bg-brand-400/15 dark:border-brand-400/35 dark:text-brand-200 hover:bg-brand-500/15;
+  }
+  .seg {
+    @apply inline-flex items-center gap-0.5 p-1 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] border border-black/[0.05] dark:border-white/[0.06];
+  }
+  .seg-item {
+    @apply inline-flex items-center justify-center gap-1.5 min-h-[2rem] px-3 rounded-lg text-xs font-medium text-neutral-500 dark:text-neutral-400
+      hover:text-neutral-900 dark:hover:text-white transition-colors duration-150 whitespace-nowrap;
+  }
+  .seg-item-active {
+    @apply bg-white dark:bg-white/[0.1] text-neutral-900 dark:text-white shadow-[0_1px_3px_rgba(0,0,0,0.08)];
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-medium leading-4 whitespace-nowrap
+      bg-black/[0.05] dark:bg-white/[0.08] text-neutral-600 dark:text-neutral-300;
+  }
+  .badge-brand {
+    @apply bg-brand-500/10 text-brand-700 dark:bg-brand-400/15 dark:text-brand-200 ring-1 ring-inset ring-brand-500/20;
+  }
+  .badge-success {
+    @apply bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-500/20;
+  }
+  .badge-warn {
+    @apply bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-500/25;
+  }
+  .badge-danger {
+    @apply bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-500/20;
+  }
+  .kbd {
+    @apply inline-flex items-center font-mono text-3xs px-1.5 py-0.5 rounded-md bg-white dark:bg-white/[0.08] border border-black/[0.07] dark:border-white/[0.08] text-neutral-500 dark:text-neutral-400;
+  }
+
+  /* ---------- Feedback ---------- */
+  .skeleton {
+    @apply rounded-xl bg-black/[0.05] dark:bg-white/[0.05] animate-pulse;
+  }
+  .empty-state {
+    @apply flex flex-col items-center justify-center gap-2.5 text-center py-16 sm:py-20 px-6 rounded-card border border-dashed border-black/[0.1] dark:border-white/[0.1] bg-white/40 dark:bg-white/[0.015] text-neutral-500 dark:text-neutral-400;
+  }
+  .progress-track {
+    @apply h-1.5 rounded-full bg-black/[0.07] dark:bg-white/[0.08] overflow-hidden;
+  }
+  .progress-bar {
+    @apply h-full rounded-full bg-brand-gradient transition-[width] duration-300;
+  }
+  .loading-text {
+    @apply py-24 sm:py-28 text-center text-xs text-neutral-400;
+  }
+
+  /* ---------- Overlays: dialogs become bottom sheets on phones ---------- */
+  .overlay {
+    @apply fixed inset-0 bg-black/50 dark:bg-black/60 backdrop-blur-sm;
+  }
+  .dialog-wrap {
+    @apply fixed inset-0 flex items-end sm:items-center justify-center sm:p-4;
+    padding-left: max(0px, env(safe-area-inset-left));
+    padding-right: max(0px, env(safe-area-inset-right));
+  }
+  @media (min-width: 640px) {
+    .dialog-wrap {
+      padding-top: max(1rem, env(safe-area-inset-top));
+      padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    }
+  }
+  .dialog {
+    @apply relative w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain
+      rounded-t-sheet sm:rounded-sheet bg-white dark:bg-[#141418] border border-black/[0.08] dark:border-white/[0.08]
+      shadow-float dark:shadow-float-dark p-5 sm:p-6;
+    padding-bottom: max(1.25rem, calc(env(safe-area-inset-bottom) + 1rem));
+  }
+  @media (min-width: 640px) {
+    .dialog {
+      padding-bottom: 1.5rem;
+    }
+  }
+  .sheet-handle {
+    @apply sm:hidden mx-auto -mt-2 mb-3 h-1 w-10 rounded-full bg-black/15 dark:bg-white/20;
+  }
+
+  /* ---------- Menus (Radix dropdown etc.) ---------- */
+  .menu {
+    @apply z-50 min-w-[200px] p-1.5 rounded-2xl bg-white/95 dark:bg-[#17171C]/95 backdrop-blur-xl border border-black/[0.07] dark:border-white/[0.08] shadow-float dark:shadow-float-dark text-xs;
+  }
+  .menu-item {
+    @apply flex items-center gap-2.5 min-h-[2.25rem] px-2.5 rounded-xl cursor-pointer outline-none text-neutral-700 dark:text-neutral-200
+      data-[highlighted]:bg-black/[0.05] dark:data-[highlighted]:bg-white/[0.07] hover:bg-black/[0.05] dark:hover:bg-white/[0.07];
+  }
+
+  /* ---------- Navigation ---------- */
+  .nav-item {
+    @apply relative flex items-center gap-2.5 min-h-[2.5rem] px-3 rounded-xl text-xs font-medium transition-colors duration-150
+      text-neutral-500 dark:text-neutral-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.05] hover:text-neutral-900 dark:hover:text-white;
+  }
+  .nav-item-active {
+    @apply bg-brand-500/[0.09] text-brand-700 hover:bg-brand-500/[0.12] hover:text-brand-700
+      dark:bg-brand-400/[0.12] dark:text-white dark:hover:bg-brand-400/[0.16] dark:hover:text-white;
+  }
+
+  /* ---------- Tables ---------- */
+  .table-wrap {
+    @apply w-full overflow-x-auto overscroll-x-contain;
+  }
+  .table {
+    @apply w-full text-left text-xs;
+  }
+  .table th {
+    @apply px-3 py-2.5 text-3xs font-semibold uppercase tracking-wider text-neutral-400 whitespace-nowrap border-b border-black/[0.06] dark:border-white/[0.07];
+  }
+  .table td {
+    @apply px-3 py-3 border-b border-black/[0.04] dark:border-white/[0.05] align-middle;
+  }
+  .table tbody tr {
+    @apply transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.02];
+  }
+}
+
+/* Prevent iOS Safari automatic zoom when focusing <16px inputs/selects/textareas */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+@layer utilities {
+  /* ---------- Safe-area utilities (PWA standalone, viewport-fit=cover) ---------- */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .pb-safe-0 {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .px-safe {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .pl-safe {
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .pr-safe {
+    padding-right: env(safe-area-inset-right);
+  }
+
+  /* Space reserved so content is never hidden behind the phone bottom tab bar. */
+  .pb-nav {
+    padding-bottom: var(--bottom-nav-h);
+  }
+
+  /* Fixed floating elements (toasts, upload island) sit above the bottom tab bar. */
+  .bottom-float {
+    bottom: calc(var(--bottom-nav-h) + 0.75rem);
+  }
+  @media (min-width: 768px) {
+    .bottom-float {
+      bottom: max(1.25rem, calc(env(safe-area-inset-bottom) + 0.75rem));
+    }
+  }
+
+  .right-float {
+    right: max(0.75rem, calc(env(safe-area-inset-right) + 0.75rem));
+  }
+  @media (min-width: 640px) {
+    .right-float {
+      right: max(1.25rem, calc(env(safe-area-inset-right) + 1rem));
+    }
+  }
+
+  /* Sticky elements that sit just under the top bar. */
+  .top-under-bar {
+    top: calc(var(--topbar-h) + env(safe-area-inset-top) + 0.5rem);
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 130, 0.24);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 130, 0.45);
+}
+
+/* ---------- Reduced motion: drop decorative animation and transitions ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
