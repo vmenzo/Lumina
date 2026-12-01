@@ -1,0 +1,53 @@
+name: Icons
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/brand/**"
+      - "apps/web/public/icon.svg"
+  workflow_dispatch:
+
+concurrency:
+  group: icons-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  regenerate:
+    name: Regenerate icons
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install web dependencies (sharp)
+        working-directory: apps/web
+        run: npm ci --no-audit --no-fund
+      - name: Regenerate icons
+        run: bash scripts/brand/build.sh
+      - name: Commit regenerated icons
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add \
+            apps/web/public/icon.svg \
+            apps/web/public/icon-192.png \
+            apps/web/public/icon-512.png \
+            apps/web/public/logo.png \
+            apps/web/public/icon-maskable-192.png \
+            apps/web/public/icon-maskable-512.png \
+            apps/web/public/apple-touch-icon.png \
+            apps/web/public/favicon.ico \
+            apps/web/public/splash/ \
+            extensions/chrome-extension/icon-16.png \
+            extensions/chrome-extension/icon-32.png \
+            extensions/chrome-extension/icon-48.png \
+            extensions/chrome-extension/icon-128.png
+          git diff --cached --quiet || git commit -m "update [skip ci]"
+          git push
