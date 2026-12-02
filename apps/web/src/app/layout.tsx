@@ -73,19 +73,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body className="min-h-[100dvh] bg-[#F9F9F8] text-[#111113] dark:bg-[#0A0A0C] dark:text-[#F4F4F5] antialiased overflow-x-clip">
-        {/*
-          In-app launch splash: iOS is unreliable at honoring
-          apple-touch-startup-image (identical correct setups are ignored
-          on some installs), so the page itself shows the logo while it
-          loads. Rendered as raw HTML (not React-managed) so the inline
-          script can remove it without tripping hydration. Only shown
-          when launched as an installed app; otherwise removed at once.
-        */}
-        <div
-          dangerouslySetInnerHTML={{
-            __html: `<div id="lumina-launch-splash" style="display:none;position:fixed;inset:0;z-index:9999;background:#0A0A0C;align-items:center;justify-content:center;flex-direction:column;gap:18px;"><img src="/icon-192.png" alt="" style="width:120px;height:120px;border-radius:28px;display:block;" /><div style="color:#F4F4F5;font-size:28px;font-weight:700;">Lumina</div></div><script>(function(){var el=document.getElementById('lumina-launch-splash');if(!el)return;var standalone=window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;if(!standalone){el.remove();return;}el.style.display='flex';var done=false;function hide(){if(done)return;done=true;el.style.transition='opacity 0.35s ease';el.style.opacity='0';setTimeout(function(){el.remove();},400);}window.addEventListener('load',function(){setTimeout(hide,250);});setTimeout(hide,1500);})();</script>`,
-          }}
-        />
         <AppShell>{children}</AppShell>
       </body>
     </html>
