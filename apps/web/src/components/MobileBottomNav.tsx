@@ -64,10 +64,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ onOpenUpload }
       <div className="h-16 max-w-md mx-auto px-2 flex items-stretch justify-between py-1.5">
         {leftItems.map(renderItem)}
 
-        <div className="flex-1 min-w-0 flex items-start justify-center">
+        <div className="flex-1 min-w-0 flex items-center justify-center">
           <button
             onClick={onOpenUpload}
-            className="-mt-6 w-14 h-14 rounded-full bg-brand-gradient text-white shadow-glow flex items-center justify-center active:scale-95 transition-transform ring-4 ring-canvas dark:ring-canvas-dark"
+            className="w-14 h-14 rounded-full bg-brand-gradient text-white shadow-glow flex items-center justify-center active:scale-95 transition-transform ring-4 ring-canvas dark:ring-canvas-dark"
             aria-label={t('sidebar.upload')}
           >
             <Upload className="w-6 h-6" />
