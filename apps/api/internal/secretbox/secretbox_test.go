@@ -22,7 +22,7 @@ func mustKeyring(t *testing.T, cur []byte, old ...[]byte) *Keyring {
 
 func TestRoundTrip(t *testing.T) {
 	kr := mustKeyring(t, testKey(1))
-	for _, plain := range []string{"x", "smtp-password", "sk-" + strings.Repeat("a", 4000), "密钥 ✓"} {
+	for _, plain := range []string{"x-secret", "smtp-password", "sk-" + strings.Repeat("a", 4000), "密钥 ✓"} {
 		enc, err := kr.Encrypt(plain)
 		if err != nil {
 			t.Fatal(err)

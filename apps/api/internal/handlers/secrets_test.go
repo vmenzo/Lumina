@@ -201,6 +201,11 @@ func TestTelegramBotSettingsEncryptedAtRest(t *testing.T) {
 	}
 
 	// Wrong key: the admin view reports it instead of failing the whole page.
+	// Re-save a token first: after the clear above there is no encrypted
+	// value left to fail decryption on, so the wrong-key path would be a no-op.
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"bot_token":"`+token+`","chat_ids":"43"}`, "key", "telegram_bot"); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
 	s.Cfg.Secrets = testKeyring(t, 2)
 	pub = s.publicTelegramBotSettings(context.Background())
 	if pub["bot_token"] != "" || pub["error"] == nil {
