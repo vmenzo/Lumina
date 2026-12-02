@@ -236,7 +236,7 @@ func main() {
 			adm.Get("/ai", srv.AdminGetAISettings)
 			adm.Put("/ai", srv.AdminSaveAISettings)
 			adm.With(authMW.RateLimit("ai_test", 10, time.Minute)).Post("/ai/test", srv.AdminTestAI)
-			adm.Post("/webhook/test", srv.AdminTestWebhook)
+			adm.With(authMW.RateLimit("telegram_bot_test", 5, time.Minute)).Post("/telegram-bot/test", srv.AdminTestTelegramBot)
 			adm.Get("/storage-profiles", srv.AdminListStorageProfiles)
 			adm.With(authMW.RateLimit("storage_test", 10, time.Minute)).Post("/storage-profiles/test", srv.AdminTestStorageProfile)
 			adm.Post("/storage-profiles", srv.AdminSaveStorageProfile)

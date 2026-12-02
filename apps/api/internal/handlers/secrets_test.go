@@ -154,53 +154,56 @@ func TestMailSettingsEncryptedAtRest(t *testing.T) {
 	}
 }
 
-func TestNotificationSettingsEncryptedAtRest(t *testing.T) {
+func TestTelegramBotSettingsEncryptedAtRest(t *testing.T) {
 	s, pool := secretsServer(t)
-	hookURL := "https://api.telegram.org/bot123456:plain-bot-token/sendMessage"
-	body := `{"provider":"telegram","webhook_url":"` + hookURL + `","webhook_secret":"hmac-plain-secret","telegram_chat_id":"42"}`
-	if w := adminCall(t, s.AdminSaveSetting, body, "key", "notifications"); w.Code != http.StatusOK {
+	token := "123456:plain-bot-token"
+	body := `{"enabled":true,"bot_token":"` + token + `","chat_ids":"42, -10099"}`
+	if w := adminCall(t, s.AdminSaveSetting, body, "key", "telegram_bot"); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body)
 	}
-	stored := storedSetting(t, pool, "notifications")
-	for _, f := range []string{"webhook_url", "webhook_secret"} {
-		if v, _ := stored[f].(string); !strings.HasPrefix(v, secretbox.Prefix) {
-			t.Fatalf("%s stored unencrypted: %q", f, v)
-		}
+	stored := storedSetting(t, pool, "telegram_bot")
+	if v, _ := stored["bot_token"].(string); !strings.HasPrefix(v, secretbox.Prefix) {
+		t.Fatalf("bot_token stored unencrypted: %q", v)
 	}
-	if stored["telegram_chat_id"] != "42" || stored["provider"] != "telegram" {
+	if stored["chat_ids"] != "42, -10099" || stored["enabled"] != true {
 		t.Fatalf("plain fields changed: %v", stored)
 	}
-	assertNoPlaintextAtRest(t, pool, "hmac-plain-secret")
 	assertNoPlaintextAtRest(t, pool, "plain-bot-token")
 
-	pub := s.publicNotificationSettings(context.Background())
-	if pub["webhook_url"] != hookURL || pub["webhook_secret"] != notificationSecretMask || pub["webhook_secret_set"] != true {
+	pub := s.publicTelegramBotSettings(context.Background())
+	if pub["bot_token"] != telegramBotTokenMask || pub["bot_token_set"] != true || pub["chat_ids"] != "42, -10099" || pub["enabled"] != true {
 		t.Fatalf("public view: %v", pub)
 	}
 
-	// Echoing the mask back keeps the secret; an empty value clears it.
-	echo := `{"provider":"telegram","webhook_url":"` + hookURL + `","webhook_secret":"` + notificationSecretMask + `","telegram_chat_id":"43"}`
-	if w := adminCall(t, s.AdminSaveSetting, echo, "key", "notifications"); w.Code != http.StatusOK {
+	// Echoing the mask back keeps the token; an empty value clears it.
+	echo := `{"enabled":true,"bot_token":"` + telegramBotTokenMask + `","chat_ids":"43"}`
+	if w := adminCall(t, s.AdminSaveSetting, echo, "key", "telegram_bot"); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body)
 	}
-	n, err := s.loadNotificationSettings(context.Background())
-	if err != nil || n.WebhookSecret != "hmac-plain-secret" || n.TelegramChatID != "43" || n.WebhookURL != hookURL {
+	n, err := s.loadTelegramBotSettings(context.Background())
+	if err != nil || n.BotToken != token || n.ChatIDs != "43" || !n.Enabled {
 		t.Fatalf("after mask echo: %+v, %v", n, err)
 	}
-	if w := adminCall(t, s.AdminSaveSetting, `{"webhook_url":"`+hookURL+`","webhook_secret":""}`, "key", "notifications"); w.Code != http.StatusOK {
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":false,"bot_token":"","chat_ids":"43"}`, "key", "telegram_bot"); w.Code != http.StatusOK {
 		t.Fatalf("clear: %d %s", w.Code, w.Body)
 	}
-	if n, err := s.loadNotificationSettings(context.Background()); err != nil || n.WebhookSecret != "" {
+	if n, err := s.loadTelegramBotSettings(context.Background()); err != nil || n.BotToken != "" {
 		t.Fatalf("after clear: %+v, %v", n, err)
 	}
-	if w := adminCall(t, s.AdminSaveSetting, `{"webhook_url":"ftp://example.test"}`, "key", "notifications"); w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid url accepted: %d", w.Code)
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"bot_token":"not-a-token","chat_ids":"43"}`, "key", "telegram_bot"); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid token accepted: %d", w.Code)
+	}
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"bot_token":"123456:ok","chat_ids":"abc"}`, "key", "telegram_bot"); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid chat ids accepted: %d", w.Code)
+	}
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"chat_ids":"43"}`, "key", "telegram_bot"); w.Code != http.StatusBadRequest {
+		t.Fatalf("enabling without a token accepted: %d", w.Code)
 	}
 
 	// Wrong key: the admin view reports it instead of failing the whole page.
 	s.Cfg.Secrets = testKeyring(t, 2)
-	pub = s.publicNotificationSettings(context.Background())
-	if pub["webhook_url"] != "" || pub["error"] == nil {
+	pub = s.publicTelegramBotSettings(context.Background())
+	if pub["bot_token"] != "" || pub["error"] == nil {
 		t.Fatalf("wrong-key public view: %v", pub)
 	}
 }

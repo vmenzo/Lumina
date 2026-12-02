@@ -1,13 +1,11 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,7 +19,6 @@ import (
 	"lumina-imagehost/internal/lifecycle"
 	"lumina-imagehost/internal/middleware"
 	"lumina-imagehost/internal/models"
-	"lumina-imagehost/internal/worker"
 )
 
 func (s *Server) AdminDashboard(w http.ResponseWriter, r *http.Request) {
@@ -557,14 +554,14 @@ func (s *Server) AdminGetSettings(w http.ResponseWriter, r *http.Request) {
 		"security":         s.getSiteSetting(r.Context(), "security"),
 		"storage":          s.Router.Status(r.Context()),
 		"storage_settings": s.getSiteSetting(r.Context(), "storage"),
-		"notifications":    s.publicNotificationSettings(r.Context()),
+		"telegram_bot":     s.publicTelegramBotSettings(r.Context()),
 	})
 }
 
 func (s *Server) AdminSaveSetting(w http.ResponseWriter, r *http.Request) {
 	p := middleware.PrincipalFromCtx(r.Context())
 	key := chi.URLParam(r, "key")
-	if key != "general" && key != "security" && key != "storage" && key != "notifications" {
+	if key != "general" && key != "security" && key != "storage" && key != "telegram_bot" {
 		writeErr(w, http.StatusBadRequest, "unknown settings group")
 		return
 	}
@@ -573,9 +570,9 @@ func (s *Server) AdminSaveSetting(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	if key == "notifications" {
-		// Holds webhook credentials: stored encrypted, audited redacted.
-		s.saveNotificationSettings(w, r, body)
+	if key == "telegram_bot" {
+		// Holds the bot token: stored encrypted, audited redacted.
+		s.saveTelegramBotSettings(w, r, body)
 		return
 	}
 	if key == "general" {
@@ -634,68 +631,4 @@ func (s *Server) AdminAuditLogs(w http.ResponseWriter, r *http.Request) {
 func (s *Server) AdminRunGC(w http.ResponseWriter, r *http.Request) {
 	res := s.Worker.RunOnce(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{"gc_result": res})
-}
-
-func (s *Server) AdminTestWebhook(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Provider       string `json:"provider"`
-		WebhookURL     string `json:"webhook_url"`
-		WebhookSecret  string `json:"webhook_secret"`
-		TelegramChatID string `json:"telegram_chat_id"`
-	}
-	_ = decodeJSON(r, &req)
-	targetURL := strings.TrimSpace(req.WebhookURL)
-	if targetURL == "" {
-		nm, err := s.loadNotificationSettings(r.Context())
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, loadErrMessage(err, "读取推送配置失败"))
-			return
-		}
-		if nm.WebhookURL != "" {
-			targetURL = nm.WebhookURL
-		}
-		if req.Provider == "" {
-			req.Provider = nm.Provider
-		}
-		if req.TelegramChatID == "" {
-			req.TelegramChatID = nm.TelegramChatID
-		}
-	}
-	if targetURL == "" && s.Cfg != nil {
-		targetURL = s.Cfg.UploadWebhookURL
-	}
-	if targetURL == "" {
-		writeErr(w, http.StatusBadRequest, "请先填写推送 Webhook 地址")
-		return
-	}
-	parsedURL, err := url.Parse(targetURL)
-	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
-		writeErr(w, http.StatusBadRequest, "推送地址必须为有效的 http(s) URL")
-		return
-	}
-	raw, _ := json.Marshal(worker.WebhookPayload{
-		Event:     "test.ping",
-		ShortCode: "demo",
-		DirectURL: s.Cfg.AppPublicURL,
-		Filename:  "lumina-test.webp",
-		SizeBytes: 1024,
-	})
-	body := worker.FormatNotificationBody(targetURL, req.Provider, req.TelegramChatID, raw)
-	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := SafeHTTPClient(10 * time.Second).Do(httpReq)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, "推送失败: "+err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("目标平台返回 HTTP %d", resp.StatusCode))
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": resp.StatusCode})
 }

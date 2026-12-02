@@ -829,8 +829,8 @@ export const api = {
     request<SMTPSettings>('/api/v1/admin/mail', { method: 'PUT', body: JSON.stringify(payload) }),
   adminTestMail: (payload: SMTPSettingsUpdate & { to: string }) =>
     request<{ ok: boolean; to: string; elapsed_ms: number }>('/api/v1/admin/mail/test', { method: 'POST', body: JSON.stringify(payload) }),
-  adminTestWebhook: (payload: Record<string, unknown>) =>
-    request<{ ok: boolean; status: number }>('/api/v1/admin/webhook/test', { method: 'POST', body: JSON.stringify(payload) }),
+  adminTestTelegramBot: (payload: Record<string, unknown>) =>
+    request<{ ok: boolean; username: string }>('/api/v1/admin/telegram-bot/test', { method: 'POST', body: JSON.stringify(payload) }),
   storageOptions: () => request<{ engines: StorageEngineOption[] }>('/api/v1/storage/options'),
   adminStorageProfiles: () => request<{ profiles: StorageProfile[] }>('/api/v1/admin/storage-profiles'),
   adminTestStorageProfile: (payload: StorageProfile) => request<{ ok: boolean; elapsed_ms: number; checks: { upload: boolean; read: boolean; delete: boolean } }>('/api/v1/admin/storage-profiles/test', { method: 'POST', body: JSON.stringify(payload) }),
@@ -856,7 +856,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ count, role, max_uses, expire_days }),
     }),
-  adminSettings: () => request<{ general: Record<string, unknown>; security: Record<string, unknown>; storage: Record<string, unknown>; storage_settings?: Record<string, unknown>; notifications?: Record<string, unknown> }>('/api/v1/admin/settings'),
+  adminSettings: () => request<{ general: Record<string, unknown>; security: Record<string, unknown>; storage: Record<string, unknown>; storage_settings?: Record<string, unknown>; telegram_bot?: Record<string, unknown> }>('/api/v1/admin/settings'),
   adminSaveSetting: (key: string, value: Record<string, unknown>) =>
     request(`/api/v1/admin/settings/${key}`, { method: 'PUT', body: JSON.stringify(value) }),
   adminLogs: () => request<{ logs: AuditLog[] }>('/api/v1/admin/logs'),

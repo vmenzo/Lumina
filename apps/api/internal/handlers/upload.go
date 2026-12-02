@@ -844,13 +844,6 @@ func (s *Server) createAssetLinkWithSession(ctx context.Context, uidPtr *int64, 
 	db.RecordDailyStat(ctx, s.Pool, uidPtr, 1, 0, sizeBytes)
 	asset, err := s.fetchAssetByID(ctx, assetID)
 	if err == nil && s.Worker != nil {
-		s.Worker.EnqueueWebhook(worker.WebhookPayload{
-			Event:     "asset.uploaded",
-			ShortCode: asset.ShortCode,
-			DirectURL: asset.DirectURL,
-			Filename:  asset.OriginalName,
-			SizeBytes: asset.SizeBytes,
-		})
 		// The upload itself cannot be failed retroactively, so a dropped
 		// enqueue is logged loudly here; the worker's stale-pending
 		// requeue sweep picks the image up within ~15 minutes.

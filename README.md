@@ -84,8 +84,7 @@
 
 - 兼容的上传客户端：ShareX（提供 `.sxcu` 下载）、PicGo / PicList / Typora、uPic、cURL / CI，以及 Lsky Pro v2 协议。
 - 其他接入方式：WebDAV 挂载、随机图 API、Chrome / Edge 右键转存扩展。
-- 上传事件 Webhook（`UPLOAD_WEBHOOK_URL`）。
-- 消息推送：Telegram、飞书、钉钉、企业微信、通用 JSON Webhook，可设置 HMAC 签名密钥。
+- TG 机器人上传：给机器人发图片即可上传到图床（白名单，轮询方式，无需域名）。
 
 ### 多端与 PWA
 
@@ -199,7 +198,6 @@ CDN 域名主要用于 `/img/*` 和 `/raw/*` 图片链接，其余路径转发�
 | `IMGPROXY_KEY` / `IMGPROXY_SALT` | imgproxy 签名密钥，须为偶数长度的十六进制，至少 32 位 |
 | `CF_ZONE_ID` / `CF_API_TOKEN` | 可选，封禁图片时刷新 Cloudflare 缓存 |
 | `MODERATION_WEBHOOK_URL` / `MODERATION_WEBHOOK_SECRET` | 可选，异步内容审核 Webhook |
-| `UPLOAD_WEBHOOK_URL` / `UPLOAD_WEBHOOK_SECRET` | 可选，上传事件 Webhook |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`、`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | 可选，OAuth 登录 |
 | `AI_API_BASE` / `AI_API_KEY` / `AI_MODEL` | AI 识图的初始配置（后台保存过配置后以后台为准） |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | 邮件服务的初始配置（后台保存过配置后以后台为准） |

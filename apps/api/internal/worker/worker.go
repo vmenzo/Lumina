@@ -1,15 +1,10 @@
 package worker
 
 import (
-	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +18,6 @@ import (
 	"lumina-imagehost/internal/imaging"
 	"lumina-imagehost/internal/lifecycle"
 	"lumina-imagehost/internal/moderation"
-	"lumina-imagehost/internal/secretbox"
 	"lumina-imagehost/internal/storage"
 )
 
@@ -32,7 +26,6 @@ const (
 	TypeCDNPurge        = "task:cdn:purge"
 	TypeAssetMigrate    = "task:asset:migrate"
 	TypeModerationCheck = "task:moderation:check"
-	TypeWebhookNotify   = "task:webhook:notify"
 )
 
 type CDNPurgePayload struct {
@@ -53,14 +46,6 @@ type ModerationPayload struct {
 	SHA256    string `json:"sha256"`
 	Engine    string `json:"engine"`
 	ObjectKey string `json:"object_key"`
-}
-
-type WebhookPayload struct {
-	Event     string `json:"event"`
-	ShortCode string `json:"short_code"`
-	DirectURL string `json:"direct_url"`
-	Filename  string `json:"filename"`
-	SizeBytes int64  `json:"size_bytes"`
 }
 
 type BackgroundWorker struct {
@@ -159,64 +144,6 @@ func (w *BackgroundWorker) Start(ctx context.Context) {
 		}
 		return nil
 	})
-	mux.HandleFunc(TypeWebhookNotify, func(tCtx context.Context, t *asynq.Task) error {
-		targetURL := ""
-		secret := ""
-		provider := "auto"
-		chatID := ""
-		if w.cfg != nil {
-			targetURL = w.cfg.UploadWebhookURL
-			secret = w.cfg.UploadWebhookSecret
-		}
-		var rawNotify []byte
-		if w.pool != nil && w.pool.QueryRow(tCtx, `SELECT value FROM site_settings WHERE key = 'notifications'`).Scan(&rawNotify) == nil {
-			var keyring *secretbox.Keyring
-			if w.cfg != nil {
-				keyring = w.cfg.Secrets
-			}
-			nm, err := DecodeNotificationSettings(rawNotify, keyring)
-			if err != nil {
-				// Misconfigured key or corrupt record: retrying cannot help.
-				log.Printf("[asynq] webhook notify skipped: %v (check DATA_ENCRYPTION_KEY / DATA_ENCRYPTION_KEYS_OLD)", err)
-				return fmt.Errorf("load notification settings: %v: %w", err, asynq.SkipRetry)
-			}
-			if nm.WebhookURL != "" {
-				targetURL = nm.WebhookURL
-			}
-			if nm.WebhookSecret != "" {
-				secret = nm.WebhookSecret
-			}
-			if nm.Provider != "" {
-				provider = nm.Provider
-			}
-			if nm.TelegramChatID != "" {
-				chatID = nm.TelegramChatID
-			}
-		}
-		if targetURL == "" {
-			return nil
-		}
-		body := FormatNotificationBody(targetURL, provider, chatID, t.Payload())
-		req, err := http.NewRequestWithContext(tCtx, http.MethodPost, targetURL, bytes.NewReader(body))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if secret != "" {
-			mac := hmac.New(sha256.New, []byte(secret))
-			mac.Write(body)
-			req.Header.Set("X-Lumina-Signature", hex.EncodeToString(mac.Sum(nil)))
-		}
-		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-		if err != nil {
-			return err
-		}
-		resp.Body.Close()
-		if resp.StatusCode >= 400 {
-			return fmt.Errorf("webhook returned status %d", resp.StatusCode)
-		}
-		return nil
-	})
 
 	if _, err := w.scheduler.Register("@every 5m", asynq.NewTask(TypeGCSweep, nil), asynq.Queue("low")); err != nil {
 		log.Printf("[asynq] failed registering periodic GC task: %v", err)
@@ -232,6 +159,8 @@ func (w *BackgroundWorker) Start(ctx context.Context) {
 			log.Printf("[asynq] scheduler stopped: %v", err)
 		}
 	}()
+	// Telegram bot upload polling (long polling, no webhook needed).
+	go w.runTelegramBot(ctx)
 
 	<-ctx.Done()
 	w.Shutdown()
@@ -386,16 +315,6 @@ func (w *BackgroundWorker) EnqueueModeration(p ModerationPayload) error {
 		return fmt.Errorf("enqueue moderation check for object %d: %w", p.ObjectID, err)
 	}
 	return nil
-}
-
-func (w *BackgroundWorker) EnqueueWebhook(p WebhookPayload) {
-	if w.client == nil {
-		return
-	}
-	payload, _ := json.Marshal(p)
-	if _, err := w.client.Enqueue(asynq.NewTask(TypeWebhookNotify, payload), asynq.Queue("low"), asynq.MaxRetry(3)); err != nil {
-		log.Printf("[asynq] enqueue webhook notify failed for %s: %v", p.ShortCode, err)
-	}
 }
 
 func (w *BackgroundWorker) QueueStats() map[string]any {
@@ -673,62 +592,4 @@ func (w *BackgroundWorker) collectGarbageObject(ctx context.Context, id int64) b
 		return false
 	}
 	return tx.Commit(ctx) == nil
-}
-
-// FormatNotificationBody adapts Lumina event JSON into Telegram / Feishu / DingTalk / WeCom cards or keeps raw JSON.
-func FormatNotificationBody(targetURL, provider, chatID string, rawPayload []byte) []byte {
-	p := strings.ToLower(strings.TrimSpace(provider))
-	u := strings.ToLower(targetURL)
-	if p == "" || p == "auto" {
-		switch {
-		case strings.Contains(u, "api.telegram.org"):
-			p = "telegram"
-		case strings.Contains(u, "open.feishu.cn") || strings.Contains(u, "open.larksuite.com"):
-			p = "feishu"
-		case strings.Contains(u, "oapi.dingtalk.com"):
-			p = "dingtalk"
-		case strings.Contains(u, "qyapi.weixin.qq.com"):
-			p = "wecom"
-		default:
-			p = "generic"
-		}
-	}
-	if p == "generic" {
-		return rawPayload
-	}
-	var wp WebhookPayload
-	_ = json.Unmarshal(rawPayload, &wp)
-	event := wp.Event
-	if event == "" {
-		event = "lumina.notify"
-	}
-	text := fmt.Sprintf("Lumina 通知 [%s]\n文件: %s\n大小: %d B\n直链: %s", event, wp.Filename, wp.SizeBytes, wp.DirectURL)
-	switch p {
-	case "telegram":
-		out, _ := json.Marshal(map[string]any{
-			"chat_id": chatID,
-			"text":    text,
-		})
-		return out
-	case "feishu":
-		out, _ := json.Marshal(map[string]any{
-			"msg_type": "text",
-			"content":  map[string]string{"text": text},
-		})
-		return out
-	case "dingtalk":
-		out, _ := json.Marshal(map[string]any{
-			"msgtype": "text",
-			"text":    map[string]string{"content": text},
-		})
-		return out
-	case "wecom":
-		out, _ := json.Marshal(map[string]any{
-			"msgtype": "text",
-			"text":    map[string]string{"content": text},
-		})
-		return out
-	default:
-		return rawPayload
-	}
 }

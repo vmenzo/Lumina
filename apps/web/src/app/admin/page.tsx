@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import {
   ShieldCheck, Users, Layers, Ticket, Settings, ScrollText,
-  Sparkles, Ban, CheckCircle2, Trash2, Save, ShieldAlert, Mail, Activity, Copy
+  Sparkles, Ban, CheckCircle2, Trash2, Save, ShieldAlert, Mail, Activity, Copy, Bot
 } from 'lucide-react';
 import { api, formatBytes, type AnalyticsTrendPoint, type DuplicatesScanResult, type MetricsSummary } from '@/lib/api';
 import type { Asset, AuditLog, InviteCode, RolePolicy, User } from '@/types';
@@ -49,11 +49,11 @@ function AdminContent() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [general, setGeneral] = useState<Record<string, unknown>>({});
   const [security, setSecurity] = useState<Record<string, unknown>>({ referer_mode: 'off', referer_list: [] });
-  const [notifyCfg, setNotifyCfg] = useState<{ provider: string; webhook_url: string; webhook_secret: string; telegram_chat_id: string }>({
-    provider: 'auto',
-    webhook_url: '',
-    webhook_secret: '',
-    telegram_chat_id: '',
+  const [tgBotCfg, setTgBotCfg] = useState<{ enabled: boolean; bot_token: string; bot_token_set: boolean; chat_ids: string }>({
+    enabled: false,
+    bot_token: '',
+    bot_token_set: false,
+    chat_ids: '',
   });
   const [refererText, setRefererText] = useState('');
   const [ipBlacklistText, setIpBlacklistText] = useState('');
@@ -111,12 +111,12 @@ function AdminContent() {
           setGeneral(s.general || {});
           const sec = s.security || { referer_mode: 'off', referer_list: [] };
           setSecurity(sec);
-          const nf = (s.notifications || {}) as Record<string, string>;
-          setNotifyCfg({
-            provider: nf.provider || 'auto',
-            webhook_url: nf.webhook_url || '',
-            webhook_secret: nf.webhook_secret || '',
-            telegram_chat_id: nf.telegram_chat_id || '',
+          const tb = (s.telegram_bot || {}) as Record<string, unknown>;
+          setTgBotCfg({
+            enabled: tb.enabled === true,
+            bot_token: typeof tb.bot_token === 'string' ? tb.bot_token : '',
+            bot_token_set: tb.bot_token_set === true,
+            chat_ids: typeof tb.chat_ids === 'string' ? tb.chat_ids : '',
           });
           const list = Array.isArray(sec.referer_list) ? (sec.referer_list as string[]) : [];
           setRefererText(list.join('\n'));
@@ -801,51 +801,34 @@ function AdminContent() {
           </div>
 
           <div className="card card-pad space-y-4 lg:col-span-2">
-            <div className="section-title"><Mail className="w-4 h-4 text-brand-500 shrink-0" /> {t('admin.notify.title')}</div>
+            <div className="section-title"><Bot className="w-4 h-4 text-brand-500 shrink-0" /> {t('admin.tgbot.title')}</div>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">{t('admin.tgbot.desc')}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="label">{t('admin.notify.provider')}</label>
-                <select
-                  value={notifyCfg.provider}
-                  onChange={(e) => setNotifyCfg({ ...notifyCfg, provider: e.target.value })}
-                  className="select"
-                >
-                  <option value="auto">{t('admin.notify.auto')}</option>
-                  <option value="telegram">Telegram Bot</option>
-                  <option value="feishu">{t('admin.notify.feishu')}</option>
-                  <option value="dingtalk">{t('admin.notify.dingtalk')}</option>
-                  <option value="wecom">{t('admin.notify.wecom')}</option>
-                  <option value="generic">{t('admin.notify.generic')}</option>
-                </select>
-              </div>
-              <div>
-                <label className="label">{t('admin.notify.webhookUrl')}</label>
+              <label className="flex items-center gap-2.5 min-h-[2.5rem] px-3.5 well cursor-pointer">
                 <input
-                  value={notifyCfg.webhook_url}
-                  onChange={(e) => setNotifyCfg({ ...notifyCfg, webhook_url: e.target.value })}
-                  placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
+                  type="checkbox"
+                  checked={tgBotCfg.enabled}
+                  onChange={(e) => setTgBotCfg({ ...tgBotCfg, enabled: e.target.checked })}
+                />
+                {t('admin.tgbot.enabled')}
+              </label>
+              <div>
+                <label className="label">{t('admin.tgbot.token')}</label>
+                <input
+                  type="password"
+                  value={tgBotCfg.bot_token}
+                  onChange={(e) => setTgBotCfg({ ...tgBotCfg, bot_token: e.target.value })}
+                  placeholder={t('admin.tgbot.tokenPlaceholder')}
                   className="input font-mono"
                 />
               </div>
-              {notifyCfg.provider === 'telegram' && (
-                <div>
-                  <label className="label">Telegram Chat ID</label>
-                  <input
-                    value={notifyCfg.telegram_chat_id}
-                    onChange={(e) => setNotifyCfg({ ...notifyCfg, telegram_chat_id: e.target.value })}
-                    placeholder={t('admin.notify.chatIdPlaceholder')}
-                    className="input font-mono"
-                  />
-                </div>
-              )}
               <div>
-                <label className="label">{t('admin.notify.secret')}</label>
+                <label className="label">{t('admin.tgbot.chatIds')}</label>
                 <input
-                  type="password"
-                  value={notifyCfg.webhook_secret}
-                  onChange={(e) => setNotifyCfg({ ...notifyCfg, webhook_secret: e.target.value })}
-                  placeholder={t('admin.notify.secretPlaceholder')}
-                  className="input"
+                  value={tgBotCfg.chat_ids}
+                  onChange={(e) => setTgBotCfg({ ...tgBotCfg, chat_ids: e.target.value })}
+                  placeholder={t('admin.tgbot.chatIdsPlaceholder')}
+                  className="input font-mono"
                 />
               </div>
             </div>
@@ -853,28 +836,28 @@ function AdminContent() {
               <button
                 onClick={async () => {
                   try {
-                    await api.adminSaveSetting('notifications', notifyCfg);
-                    toast(t('admin.notify.saved'));
+                    await api.adminSaveSetting('telegram_bot', tgBotCfg);
+                    toast(t('admin.tgbot.saved'));
                   } catch (e: unknown) {
                     toast(e instanceof Error ? e.message : t('common.saveFailed'), 'error');
                   }
                 }}
                 className="btn-primary"
               >
-                {t('admin.notify.save')}
+                {t('admin.tgbot.save')}
               </button>
               <button
                 onClick={async () => {
                   try {
-                    await api.adminTestWebhook(notifyCfg);
-                    toast(t('admin.notify.testSent'));
+                    const res = await api.adminTestTelegramBot({ bot_token: tgBotCfg.bot_token });
+                    toast(res.username ? `${t('admin.tgbot.testSent')} @${res.username}` : t('admin.tgbot.testSent'));
                   } catch (e: unknown) {
-                    toast(e instanceof Error ? e.message : t('admin.notify.testFailed'), 'error');
+                    toast(e instanceof Error ? e.message : t('admin.tgbot.testFailed'), 'error');
                   }
                 }}
                 className="btn-secondary"
               >
-                {t('admin.notify.test')}
+                {t('admin.tgbot.test')}
               </button>
             </div>
           </div>

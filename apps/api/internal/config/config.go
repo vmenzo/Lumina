@@ -114,8 +114,6 @@ type Config struct {
 	CFAPIToken            string
 	ModerationWebhookURL  string
 	ModerationSecret      string
-	UploadWebhookURL      string
-	UploadWebhookSecret   string
 	GitHubClientID        string
 	GitHubClientSecret    string
 	GoogleClientID        string
@@ -169,8 +167,6 @@ func Load() *Config {
 		CFAPIToken:            getEnv("CF_API_TOKEN", ""),
 		ModerationWebhookURL:  getEnv("MODERATION_WEBHOOK_URL", ""),
 		ModerationSecret:      getEnv("MODERATION_WEBHOOK_SECRET", ""),
-		UploadWebhookURL:      getEnv("UPLOAD_WEBHOOK_URL", ""),
-		UploadWebhookSecret:   getEnv("UPLOAD_WEBHOOK_SECRET", ""),
 		GitHubClientID:        getEnv("GITHUB_CLIENT_ID", ""),
 		GitHubClientSecret:    getEnv("GITHUB_CLIENT_SECRET", ""),
 		GoogleClientID:        getEnv("GOOGLE_CLIENT_ID", ""),
