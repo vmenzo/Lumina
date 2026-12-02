@@ -687,6 +687,9 @@ export const api = {
     request<{ totp_enabled: boolean }>('/api/v1/me/2fa/verify', { method: 'POST', body: JSON.stringify({ code, enable }) }),
   listSessions: () => request<{ sessions: Array<{ id: string; user_agent: string; ip_address: string; current: boolean; created_at: string }> }>('/api/v1/me/sessions'),
   revokeSession: (id: string) => request(`/api/v1/me/sessions/${id}`, { method: 'DELETE' }),
+  getTelegramBinding: () => request<{ bound: boolean; chat_id?: number; telegram_username?: string; created_at?: string }>('/api/v1/me/telegram-binding'),
+  createTelegramBindCode: () => request<{ ok: boolean; code: string; expires_at: string }>('/api/v1/me/telegram-bind-code', { method: 'POST' }),
+  unbindTelegram: () => request<{ ok: boolean; bound: boolean; was_bound: boolean }>('/api/v1/me/telegram-binding', { method: 'DELETE' }),
 
   remoteUpload: (url: string, engine: string, album_id?: number | null, visibility = 'public') =>
     request<{ instant: boolean; asset: Asset }>('/api/v1/upload/remote', {
@@ -831,6 +834,9 @@ export const api = {
     request<{ ok: boolean; to: string; elapsed_ms: number }>('/api/v1/admin/mail/test', { method: 'POST', body: JSON.stringify(payload) }),
   adminTestTelegramBot: (payload: Record<string, unknown>) =>
     request<{ ok: boolean; username: string }>('/api/v1/admin/telegram-bot/test', { method: 'POST', body: JSON.stringify(payload) }),
+  adminTelegramBindings: () => request<{ bindings: Array<{ chat_id: number; user_id: number; username: string; telegram_username: string; created_at: string }> }>('/api/v1/admin/telegram-bindings'),
+  adminUnbindTelegram: (chatId: number) =>
+    request<{ ok: boolean; was_bound: boolean }>(`/api/v1/admin/telegram-bindings/${chatId}`, { method: 'DELETE' }),
   storageOptions: () => request<{ engines: StorageEngineOption[] }>('/api/v1/storage/options'),
   adminStorageProfiles: () => request<{ profiles: StorageProfile[] }>('/api/v1/admin/storage-profiles'),
   adminTestStorageProfile: (payload: StorageProfile) => request<{ ok: boolean; elapsed_ms: number; checks: { upload: boolean; read: boolean; delete: boolean } }>('/api/v1/admin/storage-profiles/test', { method: 'POST', body: JSON.stringify(payload) }),

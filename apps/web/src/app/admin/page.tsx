@@ -49,12 +49,12 @@ function AdminContent() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [general, setGeneral] = useState<Record<string, unknown>>({});
   const [security, setSecurity] = useState<Record<string, unknown>>({ referer_mode: 'off', referer_list: [] });
-  const [tgBotCfg, setTgBotCfg] = useState<{ enabled: boolean; bot_token: string; bot_token_set: boolean; chat_ids: string }>({
+  const [tgBotCfg, setTgBotCfg] = useState<{ enabled: boolean; bot_token: string; bot_token_set: boolean }>({
     enabled: false,
     bot_token: '',
     bot_token_set: false,
-    chat_ids: '',
   });
+  const [tgBindings, setTgBindings] = useState<Array<{ chat_id: number; user_id: number; username: string; telegram_username: string; created_at: string }>>([]);
   const [refererText, setRefererText] = useState('');
   const [ipBlacklistText, setIpBlacklistText] = useState('');
   // 各分段独立加载：任一接口失败只影响该分段，不拖垮整个管理页。
@@ -116,8 +116,8 @@ function AdminContent() {
             enabled: tb.enabled === true,
             bot_token: typeof tb.bot_token === 'string' ? tb.bot_token : '',
             bot_token_set: tb.bot_token_set === true,
-            chat_ids: typeof tb.chat_ids === 'string' ? tb.chat_ids : '',
           });
+          api.adminTelegramBindings().then((r) => setTgBindings(r.bindings || [])).catch(() => {});
           const list = Array.isArray(sec.referer_list) ? (sec.referer_list as string[]) : [];
           setRefererText(list.join('\n'));
           const ips = Array.isArray(sec.ip_blacklist) ? (sec.ip_blacklist as string[]) : [];
@@ -822,15 +822,6 @@ function AdminContent() {
                   className="input font-mono"
                 />
               </div>
-              <div>
-                <label className="label">{t('admin.tgbot.chatIds')}</label>
-                <input
-                  value={tgBotCfg.chat_ids}
-                  onChange={(e) => setTgBotCfg({ ...tgBotCfg, chat_ids: e.target.value })}
-                  placeholder={t('admin.tgbot.chatIdsPlaceholder')}
-                  className="input font-mono"
-                />
-              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
@@ -859,6 +850,34 @@ function AdminContent() {
               >
                 {t('admin.tgbot.test')}
               </button>
+            </div>
+            <div className="space-y-2">
+              <div className="font-medium text-sm">{t('admin.tgbot.bindingsTitle')}</div>
+              {tgBindings.length === 0 && <p className="text-xs text-neutral-500 dark:text-neutral-400">{t('admin.tgbot.bindingsEmpty')}</p>}
+              {tgBindings.map((b) => (
+                <div key={b.chat_id} className="flex items-center justify-between gap-2 py-2 pl-3.5 pr-1.5 well text-xs">
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">@{b.telegram_username || b.chat_id} · {b.username}</div>
+                    <div className="text-2xs text-neutral-400 font-mono">Chat ID {b.chat_id} · {new Date(b.created_at).toLocaleString()}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-icon hover:text-rose-500 hover:bg-rose-500/10 dark:hover:text-rose-400 dark:hover:bg-rose-500/10"
+                    aria-label={t('admin.tgbot.bindingsUnbind')}
+                    onClick={async () => {
+                      try {
+                        await api.adminUnbindTelegram(b.chat_id);
+                        setTgBindings((prev) => prev.filter((x) => x.chat_id !== b.chat_id));
+                        toast(t('admin.tgbot.bindingsUnbound'));
+                      } catch (e: unknown) {
+                        toast(e instanceof Error ? e.message : t('common.saveFailed'), 'error');
+                      }
+                    }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
 

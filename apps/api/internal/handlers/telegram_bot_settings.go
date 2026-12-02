@@ -38,14 +38,13 @@ func (s *Server) loadTelegramBotSettings(ctx context.Context) (worker.TelegramBo
 }
 
 // publicTelegramBotSettings is the admin view: the token is never
-// returned, only masked; the whitelist is shown so it can be edited.
+// returned, only masked.
 func (s *Server) publicTelegramBotSettings(ctx context.Context) map[string]any {
 	n, err := s.loadTelegramBotSettings(ctx)
 	out := map[string]any{
 		"enabled":       n.Enabled,
 		"bot_token":     "",
 		"bot_token_set": n.BotToken != "",
-		"chat_ids":      n.ChatIDs,
 	}
 	if n.BotToken != "" {
 		out["bot_token"] = telegramBotTokenMask
@@ -67,22 +66,6 @@ func validTelegramBotToken(token string) bool {
 	}
 	if _, err := strconv.ParseInt(parts[0], 10, 64); err != nil {
 		return false
-	}
-	return true
-}
-
-func validTelegramChatIDs(raw string) bool {
-	if strings.TrimSpace(raw) == "" {
-		return true
-	}
-	for _, part := range strings.Split(raw, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		if _, err := strconv.ParseInt(part, 10, 64); err != nil {
-			return false
-		}
 	}
 	return true
 }
@@ -110,24 +93,12 @@ func (s *Server) saveTelegramBotSettings(w http.ResponseWriter, r *http.Request,
 		tokenStr = strings.TrimSpace(str)
 		tokenPresent = true
 	}
-	if v, ok := body["chat_ids"]; ok && v != nil {
-		str, isStr := v.(string)
-		if !isStr || len(str) > 4096 || strings.ContainsAny(str, "\r\n\x00") {
-			writeErr(w, http.StatusBadRequest, "Chat ID 需为单行文本（最多 4096 字符）")
-			return
-		}
-		n.ChatIDs = strings.TrimSpace(str)
-	}
-	if !validTelegramChatIDs(n.ChatIDs) {
-		writeErr(w, http.StatusBadRequest, "Chat ID 需为逗号分隔的数字，例如 123456789, -1001234567890")
-		return
-	}
 	if tokenPresent && tokenStr != "" && tokenStr != telegramBotTokenMask && !validTelegramBotToken(tokenStr) {
 		writeErr(w, http.StatusBadRequest, "Bot Token 格式不对，应为 BotFather 给的 token（数字 ID + 冒号 + 密钥）")
 		return
 	}
 	// Omitted fields keep the saved values: a partial save must not
-	// silently disable the bot or wipe the token/whitelist.
+	// silently disable the bot or wipe the token.
 	current, err := s.loadTelegramBotSettings(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, loadErrMessage(err, "读取 TG 机器人配置失败"))
@@ -135,9 +106,6 @@ func (s *Server) saveTelegramBotSettings(w http.ResponseWriter, r *http.Request,
 	}
 	if !enabledPresent {
 		n.Enabled = current.Enabled
-	}
-	if _, ok := body["chat_ids"]; !ok {
-		n.ChatIDs = current.ChatIDs
 	}
 	if !tokenPresent || tokenStr == telegramBotTokenMask {
 		n.BotToken = current.BotToken
@@ -160,7 +128,6 @@ func (s *Server) saveTelegramBotSettings(w http.ResponseWriter, r *http.Request,
 	// Audit without the token.
 	audit := map[string]any{
 		"enabled":       n.Enabled,
-		"chat_ids":      n.ChatIDs,
 		"bot_token_set": n.BotToken != "",
 	}
 	p := middleware.PrincipalFromCtx(r.Context())

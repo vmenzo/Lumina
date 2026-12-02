@@ -157,7 +157,7 @@ func TestMailSettingsEncryptedAtRest(t *testing.T) {
 func TestTelegramBotSettingsEncryptedAtRest(t *testing.T) {
 	s, pool := secretsServer(t)
 	token := "123456:plain-bot-token"
-	body := `{"enabled":true,"bot_token":"` + token + `","chat_ids":"42, -10099"}`
+	body := `{"enabled":true,"bot_token":"` + token + `"}`
 	if w := adminCall(t, s.AdminSaveSetting, body, "key", "telegram_bot"); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body)
 	}
@@ -165,45 +165,42 @@ func TestTelegramBotSettingsEncryptedAtRest(t *testing.T) {
 	if v, _ := stored["bot_token"].(string); !strings.HasPrefix(v, secretbox.Prefix) {
 		t.Fatalf("bot_token stored unencrypted: %q", v)
 	}
-	if stored["chat_ids"] != "42, -10099" || stored["enabled"] != true {
+	if stored["enabled"] != true {
 		t.Fatalf("plain fields changed: %v", stored)
 	}
 	assertNoPlaintextAtRest(t, pool, "plain-bot-token")
 
 	pub := s.publicTelegramBotSettings(context.Background())
-	if pub["bot_token"] != telegramBotTokenMask || pub["bot_token_set"] != true || pub["chat_ids"] != "42, -10099" || pub["enabled"] != true {
+	if pub["bot_token"] != telegramBotTokenMask || pub["bot_token_set"] != true || pub["enabled"] != true {
 		t.Fatalf("public view: %v", pub)
 	}
 
 	// Echoing the mask back keeps the token; an empty value clears it.
-	echo := `{"enabled":true,"bot_token":"` + telegramBotTokenMask + `","chat_ids":"43"}`
+	echo := `{"enabled":true,"bot_token":"` + telegramBotTokenMask + `"}`
 	if w := adminCall(t, s.AdminSaveSetting, echo, "key", "telegram_bot"); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body)
 	}
 	n, err := s.loadTelegramBotSettings(context.Background())
-	if err != nil || n.BotToken != token || n.ChatIDs != "43" || !n.Enabled {
+	if err != nil || n.BotToken != token || !n.Enabled {
 		t.Fatalf("after mask echo: %+v, %v", n, err)
 	}
-	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":false,"bot_token":"","chat_ids":"43"}`, "key", "telegram_bot"); w.Code != http.StatusOK {
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":false,"bot_token":""}`, "key", "telegram_bot"); w.Code != http.StatusOK {
 		t.Fatalf("clear: %d %s", w.Code, w.Body)
 	}
 	if n, err := s.loadTelegramBotSettings(context.Background()); err != nil || n.BotToken != "" {
 		t.Fatalf("after clear: %+v, %v", n, err)
 	}
-	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"bot_token":"not-a-token","chat_ids":"43"}`, "key", "telegram_bot"); w.Code != http.StatusBadRequest {
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"bot_token":"not-a-token"}`, "key", "telegram_bot"); w.Code != http.StatusBadRequest {
 		t.Fatalf("invalid token accepted: %d", w.Code)
 	}
-	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"bot_token":"123456:ok","chat_ids":"abc"}`, "key", "telegram_bot"); w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid chat ids accepted: %d", w.Code)
-	}
-	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"chat_ids":"43"}`, "key", "telegram_bot"); w.Code != http.StatusBadRequest {
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true}`, "key", "telegram_bot"); w.Code != http.StatusBadRequest {
 		t.Fatalf("enabling without a token accepted: %d", w.Code)
 	}
 
 	// Wrong key: the admin view reports it instead of failing the whole page.
 	// Re-save a token first: after the clear above there is no encrypted
 	// value left to fail decryption on, so the wrong-key path would be a no-op.
-	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"bot_token":"`+token+`","chat_ids":"43"}`, "key", "telegram_bot"); w.Code != http.StatusOK {
+	if w := adminCall(t, s.AdminSaveSetting, `{"enabled":true,"bot_token":"`+token+`"}`, "key", "telegram_bot"); w.Code != http.StatusOK {
 		t.Fatalf("save: %d %s", w.Code, w.Body)
 	}
 	s.Cfg.Secrets = testKeyring(t, 2)

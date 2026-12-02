@@ -29,10 +29,11 @@ import (
 )
 
 // Telegram bot upload (polling) replaces the old outbound push
-// notifications: the admin sends a picture to the bot and it is uploaded
-// to the image host. Polling is used instead of a webhook because the
-// install may sit behind an IP address with no public HTTPS domain
-// (Telegram webhooks require one).
+// notifications: a user binds their Telegram account with a bind code
+// from their profile page, then sends a picture to the bot and it is
+// uploaded to the image host under their own account (private). Polling
+// is used instead of a webhook because the install may sit behind an IP
+// address with no public HTTPS domain (Telegram webhooks require one).
 
 // telegramMaxDownloadBytes is the Telegram Bot API getFile cap: a bot
 // cannot download a file larger than 20 MiB.
@@ -54,11 +55,13 @@ var ErrTelegramBotCredentials = errors.New("telegram bot credentials cannot be d
 
 // TelegramBotSettings is the site_settings 'telegram_bot' record. The bot
 // token is a third-party credential, so it is stored encrypted with
-// secretbox; the enabled flag and the whitelist are stored as plaintext.
+// secretbox; the enabled flag is stored as plaintext. Who may upload is
+// decided by the Telegram bindings (see telegram_bind.go), not by this
+// record: an old stored record may still carry a chat_ids field, which is
+// ignored on read.
 type TelegramBotSettings struct {
 	Enabled  bool   `json:"enabled"`
 	BotToken string `json:"bot_token"`
-	ChatIDs  string `json:"chat_ids"`
 }
 
 // DecodeTelegramBotSettings parses a stored record and decrypts its bot
@@ -71,7 +74,6 @@ func DecodeTelegramBotSettings(raw []byte, keyring *secretbox.Keyring) (Telegram
 	}
 	out := TelegramBotSettings{
 		Enabled: stored.Enabled,
-		ChatIDs: strings.TrimSpace(stored.ChatIDs),
 	}
 	token, err := keyring.Decrypt(stored.BotToken)
 	if err != nil {
@@ -89,33 +91,6 @@ func EncodeTelegramBotSettings(s TelegramBotSettings, keyring *secretbox.Keyring
 		return nil, fmt.Errorf("encrypt telegram_bot.bot_token: %w", err)
 	}
 	return json.Marshal(s)
-}
-
-// Allows reports whether chatID is on the whitelist. An empty whitelist
-// allows nobody.
-func (s TelegramBotSettings) Allows(chatID int64) bool {
-	for _, id := range parseTelegramChatIDs(s.ChatIDs) {
-		if id == chatID {
-			return true
-		}
-	}
-	return false
-}
-
-// parseTelegramChatIDs parses a comma-separated list of Telegram chat IDs,
-// silently skipping entries that are not integers.
-func parseTelegramChatIDs(raw string) []int64 {
-	var out []int64
-	for _, part := range strings.Split(raw, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		if id, err := strconv.ParseInt(part, 10, 64); err == nil {
-			out = append(out, id)
-		}
-	}
-	return out
 }
 
 // --- Telegram Bot API client (standard library only) ---
@@ -166,9 +141,16 @@ type tgDocument struct {
 	FileSize     int64  `json:"file_size"`
 }
 
+type tgUser struct {
+	ID        int64  `json:"id"`
+	Username  string `json:"username"`
+	FirstName string `json:"first_name"`
+}
+
 type tgMessage struct {
 	MessageID int64         `json:"message_id"`
 	Chat      tgChat        `json:"chat"`
+	From      *tgUser       `json:"from"`
 	Text      string        `json:"text"`
 	Photo     []tgPhotoSize `json:"photo"`
 	Document  *tgDocument   `json:"document"`
@@ -373,7 +355,7 @@ func (w *BackgroundWorker) saveTelegramBotOffset(ctx context.Context, offset int
 
 // runTelegramBot is the polling loop. It runs until ctx is cancelled.
 // Settings are re-read every iteration so enabling/disabling the bot or
-// changing the token/whitelist in the admin panel takes effect without a
+// changing the token in the admin panel takes effect without a
 // worker restart.
 func (w *BackgroundWorker) runTelegramBot(ctx context.Context) {
 	if w.pool == nil || w.cfg == nil {
@@ -431,7 +413,7 @@ func (w *BackgroundWorker) runTelegramBot(ctx context.Context) {
 		}
 		for _, u := range updates {
 			offset = u.UpdateID + 1
-			w.handleTelegramUpdate(ctx, client, settings, u)
+			w.handleTelegramUpdate(ctx, client, u)
 			w.saveTelegramBotOffset(ctx, offset)
 		}
 	}
@@ -446,23 +428,53 @@ func sleepOrDone(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-const telegramUsageText = "发图片即可上传到图床。照片会被 Telegram 压缩，要原图请以文件形式发送。"
+const telegramUsageText = "发图片即可上传到图床，图片归你自己所有（私密，别人看不到）。\n\n第一次用要先绑定：在图床个人设置里生成绑定码，然后发 /bind 绑定码。\n照片会被 Telegram 压缩，要原图请以文件形式发送。"
 
 // handleTelegramUpdate processes one incoming message. Errors are logged
 // and answered to the user where useful; the poller never stops on a
 // single bad update.
-func (w *BackgroundWorker) handleTelegramUpdate(ctx context.Context, client *telegramClient, settings TelegramBotSettings, u tgUpdate) {
+func (w *BackgroundWorker) handleTelegramUpdate(ctx context.Context, client *telegramClient, u tgUpdate) {
 	if u.Message == nil {
 		return
 	}
 	msg := u.Message
 	chatID := msg.Chat.ID
-	if !settings.Allows(chatID) {
-		_ = client.sendMessage(ctx, chatID, "无权限")
+	username := ""
+	if msg.From != nil {
+		username = strings.TrimSpace(msg.From.Username)
+	}
+	text := strings.TrimSpace(msg.Text)
+	switch {
+	case strings.HasPrefix(text, "/start"):
+		_ = client.sendMessage(ctx, chatID, telegramUsageText)
+		return
+	case strings.HasPrefix(text, "/bind"):
+		w.handleTelegramBind(ctx, client, chatID, username, text)
+		return
+	case strings.HasPrefix(text, "/unbind"):
+		bound, err := UnbindTelegramByChat(ctx, w.pool, chatID)
+		if err != nil {
+			log.Printf("[telegram-bot] unbind failed for chat %d: %v", chatID, err)
+			_ = client.sendMessage(ctx, chatID, "解绑失败，请重试")
+			return
+		}
+		if bound {
+			_ = client.sendMessage(ctx, chatID, "已解绑，以后发的图不会再传到图床。")
+		} else {
+			_ = client.sendMessage(ctx, chatID, "你还没有绑定。")
+		}
 		return
 	}
-	if text := strings.TrimSpace(msg.Text); strings.HasPrefix(text, "/start") {
-		_ = client.sendMessage(ctx, chatID, telegramUsageText)
+
+	// Only bound chats may upload: the binding decides the owner.
+	ownerID, ok, err := LookupTelegramBindingByChat(ctx, w.pool, chatID)
+	if err != nil {
+		log.Printf("[telegram-bot] binding lookup failed for chat %d: %v", chatID, err)
+		_ = client.sendMessage(ctx, chatID, "服务异常，请重试")
+		return
+	}
+	if !ok {
+		_ = client.sendMessage(ctx, chatID, "请先绑定：在图床个人设置里生成绑定码，再发 /bind 绑定码")
 		return
 	}
 
@@ -528,13 +540,13 @@ func (w *BackgroundWorker) handleTelegramUpdate(ctx context.Context, client *tel
 	}
 	mime = realMime
 
-	_, directURL, pending, err := w.storeTelegramImage(ctx, data, filename, mime)
+	_, directURL, pending, err := w.storeTelegramImage(ctx, data, filename, mime, ownerID)
 	if err != nil {
 		log.Printf("[telegram-bot] upload failed for chat %d: %v", chatID, err)
 		_ = client.sendMessage(ctx, chatID, telegramUploadErrorText(err))
 		return
 	}
-	text := "上传成功：" + directURL
+	text = "上传成功：" + directURL
 	if compressed {
 		text += "\n照片已压缩，要原图请以文件形式发送。"
 	}
@@ -542,6 +554,39 @@ func (w *BackgroundWorker) handleTelegramUpdate(ctx context.Context, client *tel
 		text += "\n审核中，通过后可见。"
 	}
 	_ = client.sendMessage(ctx, chatID, text)
+}
+
+// handleTelegramBind consumes a bind code sent as "/bind <code>".
+func (w *BackgroundWorker) handleTelegramBind(ctx context.Context, client *telegramClient, chatID int64, username, text string) {
+	code := strings.TrimSpace(strings.TrimPrefix(text, "/bind"))
+	if code == "" {
+		_ = client.sendMessage(ctx, chatID, "用法：/bind 绑定码\n绑定码在图床个人设置里的 Telegram 绑定区生成。")
+		return
+	}
+	secret := ""
+	if w.cfg != nil {
+		secret = w.cfg.LocalSignSecret
+	}
+	ownerID, outcome, err := ConsumeTelegramBindCode(ctx, w.pool, secret, code, chatID, username)
+	if errors.Is(err, ErrTelegramBindInvalidCode) {
+		_ = client.sendMessage(ctx, chatID, "绑定码无效或已过期，请在个人设置里重新生成")
+		return
+	}
+	if errors.Is(err, ErrTelegramBindChatTaken) {
+		_ = client.sendMessage(ctx, chatID, "这个 Telegram 账号已经绑定了其他账号，请先解绑")
+		return
+	}
+	if err != nil {
+		log.Printf("[telegram-bot] bind failed for chat %d: %v", chatID, err)
+		_ = client.sendMessage(ctx, chatID, "绑定失败，请重试")
+		return
+	}
+	_ = ownerID
+	if outcome == TelegramBindAlreadyBound {
+		_ = client.sendMessage(ctx, chatID, "这个 Telegram 账号已经绑定到你的账号了，直接发图就行。")
+		return
+	}
+	_ = client.sendMessage(ctx, chatID, "绑定成功，以后你发的图会存到你的账号下（私密，别人看不到）。")
 }
 
 // telegramUploadErrorText maps internal upload failures to user-facing
@@ -560,8 +605,8 @@ func telegramUploadErrorText(err error) string {
 		return "不支持的图片格式"
 	case strings.Contains(err.Error(), "文件体积超出"):
 		return "文件体积超出限制"
-	case strings.Contains(err.Error(), "找不到管理员账号"):
-		return "管理员账号异常，请联系管理员"
+	case strings.Contains(err.Error(), "找不到绑定的账号"):
+		return "找不到绑定的账号，请重新绑定"
 	default:
 		return "上传失败，请重试"
 	}
@@ -607,29 +652,28 @@ func detectTelegramImageMime(data []byte, filename string) string {
 
 // storeTelegramImage stores downloaded bytes through the same pipeline as
 // a web upload: metadata inspect, GPS strip, SHA-256 dedup, storage,
-// moderation, asset record under the earliest admin account. It returns
-// the short code, the direct URL and whether the image is pending review.
-func (w *BackgroundWorker) storeTelegramImage(ctx context.Context, data []byte, filename, mimeType string) (string, string, bool, error) {
-	var adminID int64
-	var adminName string
+// moderation, asset record under the bound owner's account. The asset is
+// private, so only the owner can see it. It returns the short code, the
+// direct URL and whether the image is pending review.
+func (w *BackgroundWorker) storeTelegramImage(ctx context.Context, data []byte, filename, mimeType string, ownerID int64) (string, string, bool, error) {
+	var ownerName, ownerRole string
 	if err := w.pool.QueryRow(ctx, `
-		SELECT id, username FROM users WHERE role = 'admin' AND status = 'active'
-		ORDER BY created_at ASC, id ASC LIMIT 1
-	`).Scan(&adminID, &adminName); err != nil {
-		return "", "", false, errors.New("找不到管理员账号")
+		SELECT username, role FROM users WHERE id = $1 AND status = 'active'
+	`, ownerID).Scan(&ownerName, &ownerRole); err != nil {
+		return "", "", false, errors.New("找不到绑定的账号，请重新绑定")
 	}
 	var pol models.RolePolicy
 	if err := w.pool.QueryRow(ctx, `
 		SELECT role, display_name, storage_quota_bytes, max_file_size_bytes, allowed_mimes,
 		       rate_limit_per_min, monthly_upload_limit, allowed_engines, default_engine, require_moderation,
 		       allow_api_token, allow_custom_watermark, updated_at
-		FROM role_policies WHERE role = 'admin'
-	`).Scan(
+		FROM role_policies WHERE role = $1
+	`, ownerRole).Scan(
 		&pol.Role, &pol.DisplayName, &pol.StorageQuotaBytes, &pol.MaxFileSizeBytes, &pol.AllowedMimes,
 		&pol.RateLimitPerMin, &pol.MonthlyUploadLimit, &pol.AllowedEngines, &pol.DefaultEngine, &pol.RequireModeration,
 		&pol.AllowAPIToken, &pol.AllowCustomWatermark, &pol.UpdatedAt,
 	); err != nil {
-		return "", "", false, fmt.Errorf("读取管理员角色策略失败: %w", err)
+		return "", "", false, fmt.Errorf("读取角色策略失败: %w", err)
 	}
 	if int64(len(data)) > pol.MaxFileSizeBytes {
 		return "", "", false, fmt.Errorf("文件体积超出限制 (%d MB)", pol.MaxFileSizeBytes/1024/1024)
@@ -668,7 +712,7 @@ func (w *BackgroundWorker) storeTelegramImage(ctx context.Context, data []byte, 
 			return "", "", false, err
 		}
 		engine = drv.Name()
-		objectKey = storage.BuildObjectKeyForUser(adminName, shaHex, filename, mimeType)
+		objectKey = storage.BuildObjectKeyForUser(ownerName, shaHex, filename, mimeType)
 		if err := drv.Put(ctx, objectKey, bytes.NewReader(data), int64(len(data)), mimeType, storage.WithCacheControl("public, max-age=31536000, immutable")); err != nil {
 			return "", "", false, err
 		}
@@ -693,7 +737,7 @@ func (w *BackgroundWorker) storeTelegramImage(ctx context.Context, data []byte, 
 		_ = w.pool.QueryRow(ctx, `SELECT storage_engine, object_key FROM storage_objects WHERE id = $1`, objID).Scan(&engine, &objectKey)
 	}
 
-	shortCode, err := w.createTelegramAssetLink(ctx, adminID, objID, filename)
+	shortCode, err := w.createTelegramAssetLink(ctx, ownerID, objID, filename)
 	if err != nil {
 		return "", "", false, err
 	}
@@ -701,7 +745,7 @@ func (w *BackgroundWorker) storeTelegramImage(ctx context.Context, data []byte, 
 	// Moderation check, same as a web upload (the NoopModerator passes
 	// it through when no webhook is configured; the stale-pending sweep
 	// is the backstop if the enqueue is dropped).
-	imageURL := w.telegramDirectURL(ctx, objID, shortCode)
+	imageURL := w.telegramDirectURL(shortCode)
 	if err := w.EnqueueModeration(ModerationPayload{
 		ObjectID:  objID,
 		ImageURL:  imageURL,
@@ -715,13 +759,14 @@ func (w *BackgroundWorker) storeTelegramImage(ctx context.Context, data []byte, 
 }
 
 // createTelegramAssetLink mirrors handlers.createAssetLinkWithSession for
-// the admin owner: quota/monthly-limit checks under a row lock, ref_count
-// increment, asset row, storage accounting. Short codes are retried on a
-// (vanishingly unlikely) collision.
-func (w *BackgroundWorker) createTelegramAssetLink(ctx context.Context, adminID, objID int64, origName string) (string, error) {
+// the bound owner: quota/monthly-limit checks under a row lock, ref_count
+// increment, asset row, storage accounting. The asset is private, so only
+// the owner can see it. Short codes are retried on a (vanishingly
+// unlikely) collision.
+func (w *BackgroundWorker) createTelegramAssetLink(ctx context.Context, ownerID, objID int64, origName string) (string, error) {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
-		shortCode, err := w.createTelegramAssetLinkOnce(ctx, adminID, objID, origName)
+		shortCode, err := w.createTelegramAssetLinkOnce(ctx, ownerID, objID, origName)
 		if err == nil {
 			return shortCode, nil
 		}
@@ -733,7 +778,7 @@ func (w *BackgroundWorker) createTelegramAssetLink(ctx context.Context, adminID,
 	return "", lastErr
 }
 
-func (w *BackgroundWorker) createTelegramAssetLinkOnce(ctx context.Context, adminID, objID int64, origName string) (string, error) {
+func (w *BackgroundWorker) createTelegramAssetLinkOnce(ctx context.Context, ownerID, objID int64, origName string) (string, error) {
 	tx, err := w.pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -749,7 +794,7 @@ func (w *BackgroundWorker) createTelegramAssetLinkOnce(ctx context.Context, admi
 		SELECT u.storage_used_bytes,COALESCE(u.storage_quota_override,rp.storage_quota_bytes),rp.monthly_upload_limit
 		FROM users u JOIN role_policies rp ON rp.role=u.role
 		WHERE u.id=$1 AND u.status='active' FOR UPDATE OF u
-	`, adminID).Scan(&used, &quota, &monthlyLimit); err != nil {
+	`, ownerID).Scan(&used, &quota, &monthlyLimit); err != nil {
 		return "", err
 	}
 	if actualSize < 0 || used > quota || actualSize > quota-used {
@@ -757,7 +802,7 @@ func (w *BackgroundWorker) createTelegramAssetLinkOnce(ctx context.Context, admi
 	}
 	if monthlyLimit > 0 {
 		var count int
-		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM user_assets WHERE user_id=$1 AND created_at>=date_trunc('month',NOW())`, adminID).Scan(&count); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM user_assets WHERE user_id=$1 AND created_at>=date_trunc('month',NOW())`, ownerID).Scan(&count); err != nil {
 			return "", err
 		}
 		if count >= monthlyLimit {
@@ -775,46 +820,37 @@ func (w *BackgroundWorker) createTelegramAssetLinkOnce(ctx context.Context, admi
 	var assetID int64
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO user_assets (short_code, user_id, object_id, album_id, original_name, visibility, access_password_hash, expires_at)
-		VALUES ($1,$2,$3,NULL,$4,'public',NULL,NULL)
+		VALUES ($1,$2,$3,NULL,$4,'private',NULL,NULL)
 		RETURNING id
-	`, shortCode, adminID, objID, origName).Scan(&assetID); err != nil {
+	`, shortCode, ownerID, objID, origName).Scan(&assetID); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE users SET storage_used_bytes=storage_used_bytes+$1 WHERE id=$2`, actualSize, adminID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE users SET storage_used_bytes=storage_used_bytes+$1 WHERE id=$2`, actualSize, ownerID); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	db.RecordDailyStat(ctx, w.pool, &adminID, 1, 0, actualSize)
+	db.RecordDailyStat(ctx, w.pool, &ownerID, 1, 0, actualSize)
 	return shortCode, nil
 }
 
-// telegramDirectURL builds the direct link for an asset the same way the
-// web path does: the storage public URL for passed public images, a
-// 2-hour signed /raw URL while the image is pending review (the unsigned
-// /raw link 451s for non-owners).
-func (w *BackgroundWorker) telegramDirectURL(ctx context.Context, objID int64, shortCode string) string {
-	var engine, key, mod string
-	_ = w.pool.QueryRow(ctx, `SELECT storage_engine, object_key, moderation_status FROM storage_objects WHERE id = $1`, objID).Scan(&engine, &key, &mod)
+// telegramDirectURL builds the direct link for a Telegram-uploaded asset.
+// Telegram uploads are always private, so like the web path's restricted
+// branch it only ever emits a 2-hour signed /raw URL: the unsigned /raw
+// link 451s for non-owners, and the permanent storage public URL is
+// never handed out.
+func (w *BackgroundWorker) telegramDirectURL(shortCode string) string {
 	base := ""
 	if w.cfg != nil {
 		base = strings.TrimRight(w.cfg.CDNPublicURL, "/")
 	}
-	if mod != "passed" && w.cfg != nil {
-		exp := time.Now().Add(2 * time.Hour).Unix()
-		sig := tgSignRawURL(w.cfg.JWTSecret, shortCode, exp)
-		return fmt.Sprintf("%s/raw/%s?exp=%d&sig=%s", base, shortCode, exp, sig)
+	if w.cfg == nil {
+		return base + "/raw/" + shortCode
 	}
-	if drv, err := w.router.GetDriver(engine); err == nil {
-		if pub := drv.PublicURL(key); pub != "" {
-			return pub
-		}
-	}
-	if engine == "r2" && w.cfg != nil && w.cfg.R2PublicURL != "" {
-		return strings.TrimRight(w.cfg.R2PublicURL, "/") + "/" + key
-	}
-	return base + "/raw/" + shortCode
+	exp := time.Now().Add(2 * time.Hour).Unix()
+	sig := tgSignRawURL(w.cfg.JWTSecret, shortCode, exp)
+	return fmt.Sprintf("%s/raw/%s?exp=%d&sig=%s", base, shortCode, exp, sig)
 }
 
 // tgSignRawURL mirrors handlers.signRawURL: HMAC-SHA256 of

@@ -82,7 +82,11 @@ func TestMigrateConcurrentAndIdempotent(t *testing.T) {
 	files, _ := db.LoadMigrations(migrations.FS)
 	var count int
 	var checksum string
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*), MAX(checksum) FROM schema_migrations`).Scan(&count, &checksum); err != nil {
+	// The checksum of the latest applied version, not MAX(checksum):
+	// checksums are SHA-256 hex, so the lexicographic max is unrelated
+	// to the newest file and the old comparison only passed by luck
+	// with two files.
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*), (SELECT checksum FROM schema_migrations ORDER BY version DESC LIMIT 1) FROM schema_migrations`).Scan(&count, &checksum); err != nil {
 		t.Fatal(err)
 	}
 	if count != len(files) || checksum != files[len(files)-1].Checksum {

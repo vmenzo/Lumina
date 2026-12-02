@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, Key, Laptop, Trash2, Save, Languages } from 'lucide-react';
+import { ShieldCheck, Key, Laptop, Trash2, Save, Languages, Send } from 'lucide-react';
 import Link from 'next/link';
 import { api, formatBytes } from '@/lib/api';
 import { generateQRCodeDataURL } from '@/lib/qrcode';
@@ -29,6 +29,9 @@ function ProfileContent() {
   const [templates, setTemplates] = useState<CustomLinkTemplate[]>([]);
   const [tplName, setTplName] = useState('');
   const [tplBody, setTplBody] = useState('![{name}]({url})');
+  const [tgBinding, setTgBinding] = useState<{ bound: boolean; chat_id?: number; telegram_username?: string; created_at?: string } | null>(null);
+  const [bindCode, setBindCode] = useState<{ code: string; expires_at: string } | null>(null);
+  const [codeCopied, setCodeCopied] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -38,6 +41,7 @@ function ProfileContent() {
       setPublicProfile(user.public_profile);
     }
     api.listSessions().then((r) => setSessions(r.sessions || [])).catch(() => {});
+    api.getTelegramBinding().then(setTgBinding).catch(() => {});
     setTemplates(loadCustomTemplates());
   }, [user]);
 
@@ -383,6 +387,70 @@ function ProfileContent() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Telegram Binding */}
+      <div className="card card-pad space-y-3 text-xs">
+        <div className="section-title"><Send className="w-4 h-4 text-brand-500" /> {t('tgbind.title')}</div>
+        <p className="text-neutral-500 dark:text-neutral-400">{t('tgbind.desc')}</p>
+        {tgBinding?.bound ? (
+          <div className="space-y-2">
+            <div className="well py-2.5 pl-3.5 pr-1.5">{t('tgbind.boundAs', { username: tgBinding.telegram_username || '', chatId: String(tgBinding.chat_id ?? '') })}</div>
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={async () => {
+                try {
+                  await api.unbindTelegram();
+                  setTgBinding({ bound: false });
+                  setBindCode(null);
+                  toast(t('tgbind.unbound'));
+                } catch (err: unknown) {
+                  toast(err instanceof Error ? err.message : t('tgbind.unbindFailed'), 'error');
+                }
+              }}
+            >
+              {t('tgbind.unbind')}
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="text-neutral-500 dark:text-neutral-400">{t('tgbind.notBound')}</div>
+            {bindCode && (
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <code className="font-mono text-lg tracking-[0.3em]">{bindCode.code}</code>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(bindCode.code).then(() => setCodeCopied(true)).catch(() => {});
+                    }}
+                  >
+                    {codeCopied ? t('tgbind.copied') : t('tgbind.copy')}
+                  </button>
+                </div>
+                <div className="text-2xs text-neutral-400">{t('tgbind.codeHint')}</div>
+                <div className="text-2xs text-neutral-400">{t('tgbind.codeExpires', { time: new Date(bindCode.expires_at).toLocaleString() })}</div>
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={async () => {
+                try {
+                  const r = await api.createTelegramBindCode();
+                  setBindCode({ code: r.code, expires_at: r.expires_at });
+                  setCodeCopied(false);
+                } catch (err: unknown) {
+                  toast(err instanceof Error ? err.message : t('tgbind.generateFailed'), 'error');
+                }
+              }}
+            >
+              {bindCode ? t('tgbind.generateAgain') : t('tgbind.generate')}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

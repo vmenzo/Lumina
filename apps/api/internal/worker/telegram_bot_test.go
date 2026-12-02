@@ -16,16 +16,13 @@ func TestTelegramBotSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := TelegramBotSettings{Enabled: true, BotToken: "123456:plain-bot-token", ChatIDs: "42, -10099"}
+	in := TelegramBotSettings{Enabled: true, BotToken: "123456:plain-bot-token"}
 	raw, err := EncodeTelegramBotSettings(in, kr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(raw), "plain-bot-token") {
 		t.Fatalf("bot token stored in plaintext: %s", raw)
-	}
-	if !strings.Contains(string(raw), "42") {
-		t.Fatalf("whitelist must stay plaintext: %s", raw)
 	}
 	out, err := DecodeTelegramBotSettings(raw, kr)
 	if err != nil || out != in {
@@ -34,51 +31,14 @@ func TestTelegramBotSettingsRoundTrip(t *testing.T) {
 
 	other, _ := secretbox.NewKeyring(bytes.Repeat([]byte{8}, secretbox.KeySize))
 	out, err = DecodeTelegramBotSettings(raw, other)
-	if !errors.Is(err, ErrTelegramBotCredentials) || out.BotToken != "" || !out.Enabled || out.ChatIDs != "42, -10099" {
+	if !errors.Is(err, ErrTelegramBotCredentials) || out.BotToken != "" || !out.Enabled {
 		t.Fatalf("wrong key = %+v, %v", out, err)
 	}
 	if _, err := DecodeTelegramBotSettings([]byte(`{"bot_token":"plain-token"}`), kr); !errors.Is(err, ErrTelegramBotCredentials) {
 		t.Fatalf("plaintext token must be rejected, got %v", err)
 	}
-	if out, err := DecodeTelegramBotSettings([]byte(`{"enabled":true,"chat_ids":"1"}`), nil); err != nil || !out.Enabled || out.ChatIDs != "1" {
+	if out, err := DecodeTelegramBotSettings([]byte(`{"enabled":true}`), nil); err != nil || !out.Enabled {
 		t.Fatalf("record without token = %+v, %v", out, err)
-	}
-}
-
-func TestParseTelegramChatIDs(t *testing.T) {
-	cases := []struct {
-		in   string
-		want []int64
-	}{
-		{"", nil},
-		{"42", []int64{42}},
-		{"42, -10099, 7", []int64{42, -10099, 7}},
-		{" 42 , abc , , 7x ", []int64{42}},
-		{"0", []int64{0}},
-	}
-	for _, tc := range cases {
-		got := parseTelegramChatIDs(tc.in)
-		if len(got) != len(tc.want) {
-			t.Fatalf("parse %q = %v, want %v", tc.in, got, tc.want)
-		}
-		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Fatalf("parse %q = %v, want %v", tc.in, got, tc.want)
-			}
-		}
-	}
-}
-
-func TestTelegramBotSettingsAllows(t *testing.T) {
-	s := TelegramBotSettings{ChatIDs: "42, -10099"}
-	if !s.Allows(42) || !s.Allows(-10099) {
-		t.Fatalf("whitelisted id rejected: %+v", s)
-	}
-	if s.Allows(43) {
-		t.Fatalf("non-whitelisted id allowed: %+v", s)
-	}
-	if (TelegramBotSettings{}).Allows(42) {
-		t.Fatalf("empty whitelist must allow nobody")
 	}
 }
 
