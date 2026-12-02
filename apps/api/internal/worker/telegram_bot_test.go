@@ -2,13 +2,16 @@ package worker
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
+	"lumina-imagehost/internal/config"
 	"lumina-imagehost/internal/imaging"
 	"lumina-imagehost/internal/secretbox"
+	"lumina-imagehost/internal/testutil"
 )
 
 func TestTelegramBotSettingsRoundTrip(t *testing.T) {
@@ -123,5 +126,41 @@ func TestTgSignRawURL(t *testing.T) {
 	}
 	if got := tgSignRawURL("", "abc12345", 1700000000); got != "" {
 		t.Fatalf("empty secret = %q", got)
+	}
+}
+
+func TestTelegramPublicURL(t *testing.T) {
+	w := &BackgroundWorker{cfg: &config.Config{CDNPublicURL: "https://img.example.test/"}}
+	got := w.telegramPublicURL("abc12345")
+	if got != "https://img.example.test/raw/abc12345" {
+		t.Fatalf("telegramPublicURL = %q", got)
+	}
+	if strings.Contains(got, "sig=") || strings.Contains(got, "exp=") {
+		t.Fatalf("link-only URL must not be signed: %q", got)
+	}
+}
+
+func TestTelegramAssetLinkIsUnlisted(t *testing.T) {
+	pool := testutil.Database(t, true)
+	ctx := context.Background()
+	var uid int64
+	if err := pool.QueryRow(ctx, `INSERT INTO users(username,email,password_hash) VALUES('tguser','tguser@example.test','x') RETURNING id`).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	var objID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO storage_objects(sha256,storage_engine,object_key,mime_type,size_bytes,moderation_status,updated_at) VALUES($1,'local','tg.png','image/png',4,'passed',NOW()) RETURNING id`, strings.Repeat("b", 64)).Scan(&objID); err != nil {
+		t.Fatal(err)
+	}
+	w := &BackgroundWorker{pool: pool}
+	code, err := w.createTelegramAssetLink(ctx, uid, objID, "tg.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vis string
+	if err := pool.QueryRow(ctx, `SELECT visibility FROM user_assets WHERE short_code=$1`, code).Scan(&vis); err != nil {
+		t.Fatal(err)
+	}
+	if vis != "unlisted" {
+		t.Fatalf("telegram asset visibility = %q, want unlisted", vis)
 	}
 }

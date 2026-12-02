@@ -173,7 +173,7 @@ const en: Messages = {
   },
   tgbind: {
     title: 'Telegram binding',
-    desc: 'After binding, pictures you send to the bot are saved to your account (private, invisible to others). Generate a bind code, then send /bind <code> to the bot.',
+    desc: 'After binding, pictures you send to the bot are saved to your account (link-only, never listed publicly). Generate a bind code, then send /bind <code> to the bot.',
     notBound: 'Not bound',
     boundAs: 'Bound to Telegram account ({username}), Chat ID {chatId}',
     generate: 'Generate bind code',
@@ -378,7 +378,7 @@ const en: Messages = {
     },
     tgbot: {
       title: 'Telegram Bot Upload',
-      desc: 'Send a picture to the bot and it is uploaded to the image host. The bot uses long polling, so no domain is needed; users bind with a code from their profile page and the /bind command, and uploads belong to them (private).',
+      desc: 'Send a picture to the bot and it is uploaded to the image host. The bot uses long polling, so no domain is needed; users bind with a code from their profile page and the /bind command, and uploads belong to them (link-only, never listed publicly).',
       enabled: 'Enable Telegram bot upload',
       token: 'Bot Token',
       tokenPlaceholder: 'Token from BotFather, e.g. 123456:AAE...',

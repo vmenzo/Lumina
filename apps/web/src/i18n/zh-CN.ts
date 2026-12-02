@@ -175,7 +175,7 @@ const zhCN = {
   },
   tgbind: {
     title: 'Telegram 绑定',
-    desc: '绑定后，给机器人发图片就会存到你的账号下（私密，别人看不到）。先点生成绑定码，再给机器人发 /bind 绑定码。',
+    desc: '绑定后，给机器人发图片就会存到你的账号下（仅链接可见，不会出现在公开列表）。先点生成绑定码，再给机器人发 /bind 绑定码。',
     notBound: '未绑定',
     boundAs: '已绑定 Telegram 账号（{username}），Chat ID {chatId}',
     generate: '生成绑定码',
@@ -380,7 +380,7 @@ const zhCN = {
     },
     tgbot: {
       title: 'TG 机器人上传',
-      desc: '给机器人发图片即可上传到图床。机器人用轮询收消息，无需域名；用户在个人设置里生成绑定码并用 /bind 绑定后才能上传，图片归本人所有（私密）。',
+      desc: '给机器人发图片即可上传到图床。机器人用轮询收消息，无需域名；用户在个人设置里生成绑定码并用 /bind 绑定后才能上传，图片归本人所有（仅链接可见，不会出现在公开列表）。',
       enabled: '启用 TG 机器人上传',
       token: 'Bot Token',
       tokenPlaceholder: 'BotFather 给的 token，如 123456:AAE...',

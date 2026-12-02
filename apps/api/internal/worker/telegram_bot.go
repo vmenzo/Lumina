@@ -31,7 +31,8 @@ import (
 // Telegram bot upload (polling) replaces the old outbound push
 // notifications: a user binds their Telegram account with a bind code
 // from their profile page, then sends a picture to the bot and it is
-// uploaded to the image host under their own account (private). Polling
+// uploaded to the image host under their own account (unlisted,
+// link-only). Polling
 // is used instead of a webhook because the install may sit behind an IP
 // address with no public HTTPS domain (Telegram webhooks require one).
 
@@ -428,7 +429,7 @@ func sleepOrDone(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-const telegramUsageText = "发图片即可上传到图床，图片归你自己所有（私密，别人看不到）。\n\n第一次用要先绑定：在图床个人设置里生成绑定码，然后发 /bind 绑定码。\n照片会被 Telegram 压缩，要原图请以文件形式发送。"
+const telegramUsageText = "发图片即可上传到图床，图片归你自己所有（仅链接可见，不会出现在公开列表）。\n\n第一次用要先绑定：在图床个人设置里生成绑定码，然后发 /bind 绑定码。\n照片会被 Telegram 压缩，要原图请以文件形式发送。"
 
 // handleTelegramUpdate processes one incoming message. Errors are logged
 // and answered to the user where useful; the poller never stops on a
@@ -586,7 +587,7 @@ func (w *BackgroundWorker) handleTelegramBind(ctx context.Context, client *teleg
 		_ = client.sendMessage(ctx, chatID, "这个 Telegram 账号已经绑定到你的账号了，直接发图就行。")
 		return
 	}
-	_ = client.sendMessage(ctx, chatID, "绑定成功，以后你发的图会存到你的账号下（私密，别人看不到）。")
+	_ = client.sendMessage(ctx, chatID, "绑定成功，以后你发的图会存到你的账号下（仅链接可见，不会出现在公开列表）。")
 }
 
 // telegramUploadErrorText maps internal upload failures to user-facing
@@ -653,7 +654,8 @@ func detectTelegramImageMime(data []byte, filename string) string {
 // storeTelegramImage stores downloaded bytes through the same pipeline as
 // a web upload: metadata inspect, GPS strip, SHA-256 dedup, storage,
 // moderation, asset record under the bound owner's account. The asset is
-// private, so only the owner can see it. It returns the short code, the
+// unlisted (link-only): it never appears in public lists, but anyone with
+// the link can view it once passed. It returns the short code, the
 // direct URL and whether the image is pending review.
 func (w *BackgroundWorker) storeTelegramImage(ctx context.Context, data []byte, filename, mimeType string, ownerID int64) (string, string, bool, error) {
 	var ownerName, ownerRole string
@@ -744,24 +746,25 @@ func (w *BackgroundWorker) storeTelegramImage(ctx context.Context, data []byte, 
 
 	// Moderation check, same as a web upload (the NoopModerator passes
 	// it through when no webhook is configured; the stale-pending sweep
-	// is the backstop if the enqueue is dropped).
-	imageURL := w.telegramDirectURL(shortCode)
+	// is the backstop if the enqueue is dropped). Moderation gets the
+	// signed URL so the external service can fetch a still-pending
+	// image; the user gets the permanent link-only URL.
 	if err := w.EnqueueModeration(ModerationPayload{
 		ObjectID:  objID,
-		ImageURL:  imageURL,
+		ImageURL:  w.telegramDirectURL(shortCode),
 		SHA256:    shaHex,
 		Engine:    engine,
 		ObjectKey: objectKey,
 	}); err != nil {
 		log.Printf("[telegram-bot] moderation enqueue failed for asset %s (object %d): %v; image stays pending until the requeue sweep picks it up", shortCode, objID, err)
 	}
-	return shortCode, imageURL, modStatus == "pending", nil
+	return shortCode, w.telegramPublicURL(shortCode), modStatus == "pending", nil
 }
 
 // createTelegramAssetLink mirrors handlers.createAssetLinkWithSession for
 // the bound owner: quota/monthly-limit checks under a row lock, ref_count
-// increment, asset row, storage accounting. The asset is private, so only
-// the owner can see it. Short codes are retried on a (vanishingly
+// increment, asset row, storage accounting. The asset is unlisted
+// (link-only). Short codes are retried on a (vanishingly
 // unlikely) collision.
 func (w *BackgroundWorker) createTelegramAssetLink(ctx context.Context, ownerID, objID int64, origName string) (string, error) {
 	var lastErr error
@@ -820,7 +823,7 @@ func (w *BackgroundWorker) createTelegramAssetLinkOnce(ctx context.Context, owne
 	var assetID int64
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO user_assets (short_code, user_id, object_id, album_id, original_name, visibility, access_password_hash, expires_at)
-		VALUES ($1,$2,$3,NULL,$4,'private',NULL,NULL)
+		VALUES ($1,$2,$3,NULL,$4,'unlisted','',NULL)
 		RETURNING id
 	`, shortCode, ownerID, objID, origName).Scan(&assetID); err != nil {
 		return "", err
@@ -835,11 +838,10 @@ func (w *BackgroundWorker) createTelegramAssetLinkOnce(ctx context.Context, owne
 	return shortCode, nil
 }
 
-// telegramDirectURL builds the direct link for a Telegram-uploaded asset.
-// Telegram uploads are always private, so like the web path's restricted
-// branch it only ever emits a 2-hour signed /raw URL: the unsigned /raw
-// link 451s for non-owners, and the permanent storage public URL is
-// never handed out.
+// telegramDirectURL builds the signed link used for the moderation
+// payload: like the web path's restricted branch, it emits a 2-hour
+// signed /raw URL so the moderation service can fetch a still-pending
+// image, which the unsigned link would 451.
 func (w *BackgroundWorker) telegramDirectURL(shortCode string) string {
 	base := ""
 	if w.cfg != nil {
@@ -851,6 +853,18 @@ func (w *BackgroundWorker) telegramDirectURL(shortCode string) string {
 	exp := time.Now().Add(2 * time.Hour).Unix()
 	sig := tgSignRawURL(w.cfg.JWTSecret, shortCode, exp)
 	return fmt.Sprintf("%s/raw/%s?exp=%d&sig=%s", base, shortCode, exp, sig)
+}
+
+// telegramPublicURL builds the permanent link-only URL replied to the
+// user. Unlisted images are served from the unsigned /raw URL once
+// passed, so the link never expires; while pending it 451s, which the
+// "审核中" note covers.
+func (w *BackgroundWorker) telegramPublicURL(shortCode string) string {
+	base := ""
+	if w.cfg != nil {
+		base = strings.TrimRight(w.cfg.CDNPublicURL, "/")
+	}
+	return base + "/raw/" + shortCode
 }
 
 // tgSignRawURL mirrors handlers.signRawURL: HMAC-SHA256 of
